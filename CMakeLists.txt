@@ -10,7 +10,7 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets Concurrent Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets Concurrent Network Test)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(LIBVLC REQUIRED IMPORTED_TARGET libvlc)
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
@@ -50,6 +50,7 @@ target_link_libraries(winampsharp
         winampsharp_core
         Qt6::Widgets
         Qt6::Concurrent
+        Qt6::Network
 )
 target_compile_definitions(winampsharp PRIVATE APP_VERSION="${PROJECT_VERSION}")
 

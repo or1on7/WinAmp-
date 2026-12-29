@@ -11,12 +11,14 @@ Lecteur audio multiplateforme au MVP, avec une interface compacte originale insp
 - Barre de progression, temps écoulé, durée et volume.
 - Playlist avec ajout, suppression, double-clic pour lire et dédoublonnage des sources.
 - Import et export M3U/M3U8.
+- Bouton **URL** pour ajouter des flux HTTP, HTTPS, RTSP et RTMP.
+- Titres et artistes YouTube récupérés via le service public oEmbed, sans cookies, et affichés au-dessus de l’URL.
 - Métadonnées titre/artiste/album, durée, fréquence et canaux analysées par FFmpeg dans des workers.
 - Égaliseur libVLC à dix bandes, préamplification et dix presets : Plat, Rock, Pop, Jazz, Classique, Voix, Headphones, Hall, Live et Techno.
 - Sauvegarde du volume, de l’égaliseur, du répertoire et de la géométrie dans `QSettings`.
 - Thème sombre original, icône SVG et raccourcis clavier.
 
-Limites assumées du MVP : pas de vidéo, de visualiseur FFT, de moteur de skins externes, de lecture sans transition ou de packages installateurs finalisés.
+Limites assumées du MVP : pas de vidéo, de visualiseur FFT, de moteur de skins externes, de lecture sans transition ou de packages installateurs finalisés. Le script YouTube de VLC 3.0.20 ne sait plus extraire les flux des pages YouTube actuelles ; leur lecture nécessite un resolveur externe à jour et peut aussi être bloquée par les protections anti-robot de YouTube. Aucun contournement de ces protections n’est implémenté.
 
 ## Prérequis
 
@@ -138,7 +140,7 @@ libswresample-dev libswscale-dev
 - **Ctrl+S** : exporter la playlist M3U.
 - **Ctrl+Q** : quitter.
 
-Le menu **Fichier → Ajouter un flux…** accepte les URL HTTP, HTTPS, RTSP et RTMP.
+Le bouton **URL**, placé après **Retirer**, et le menu **Fichier → Ajouter un flux…** acceptent les URL HTTP, HTTPS, RTSP et RTMP. Pour YouTube, le titre officiel et l’artiste sont récupérés via oEmbed puis affichés dans **Lecture en cours**, au-dessus de l’URL. La lecture de la page dépend toujours des limitations documentées ci-dessus.
 
 ## Tests
 

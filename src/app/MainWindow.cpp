@@ -19,6 +19,8 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
@@ -26,6 +28,9 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QModelIndex>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
@@ -35,6 +40,7 @@
 #include <QTextStream>
 #include <QTimer>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QVBoxLayout>
 #include <QPushButton>
 #include <QSet>
@@ -64,6 +70,13 @@ QString frequencyText(double frequency)
         return QStringLiteral("%1k").arg(frequency / 1000.0, 0, 'g', 3);
     }
     return QString::number(static_cast<int>(frequency));
+}
+
+bool isYouTubeHost(const QString &host)
+{
+    return host == QStringLiteral("youtube.com")
+           || host.endsWith(QStringLiteral(".youtube.com"))
+           || host == QStringLiteral("youtu.be");
 }
 
 } // namespace
@@ -104,6 +117,13 @@ public:
             delete watcher;
         }
         probeWatchers.clear();
+
+        for (QNetworkReply *reply : std::as_const(metadataReplies)) {
+            QObject::disconnect(reply, nullptr, window, nullptr);
+            reply->abort();
+            delete reply;
+        }
+        metadataReplies.clear();
         engine->stop();
     }
 
@@ -111,10 +131,13 @@ public:
     std::unique_ptr<VlcEngine> engine;
     std::unique_ptr<PlaylistModel> model;
     QSettings settings;
+    QNetworkAccessManager networkManager;
+    QSet<QNetworkReply *> metadataReplies;
 
     QTableView *playlistView = nullptr;
     QLabel *trackTitleLabel = nullptr;
     QLabel *trackDetailsLabel = nullptr;
+    QLabel *trackUrlLabel = nullptr;
     QLabel *timeLabel = nullptr;
     QLabel *volumeValueLabel = nullptr;
     QLabel *preampValueLabel = nullptr;
@@ -153,6 +176,7 @@ public:
     int addSource(const QUrl &source, const QString &location,
                   const QString &fallbackTitle, bool probeLocalFile);
     void startProbe(const QUrl &source, const QString &filePath);
+    void fetchRemoteTitle(const QUrl &source);
     int findRow(const QUrl &source) const;
     void removeSelected();
     void playRow(int row);
@@ -199,6 +223,11 @@ void MainWindow::Impl::buildUi()
     trackTitleLabel->setObjectName(QStringLiteral("trackTitleLabel"));
     trackDetailsLabel = new QLabel(QStringLiteral("Ajoutez des fichiers audio pour commencer."), playerGroup);
     trackDetailsLabel->setStyleSheet(QStringLiteral("color: #9fb0bc;"));
+    trackUrlLabel = new QLabel(playerGroup);
+    trackUrlLabel->setObjectName(QStringLiteral("trackUrlLabel"));
+    trackUrlLabel->setWordWrap(true);
+    trackUrlLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    trackUrlLabel->setStyleSheet(QStringLiteral("color: #9fb0bc; font-size: 12px;"));
     timeLabel = new QLabel(QStringLiteral("00:00 / --:--"), playerGroup);
     timeLabel->setObjectName(QStringLiteral("timeLabel"));
     timeLabel->setAlignment(Qt::AlignCenter);
@@ -209,6 +238,7 @@ void MainWindow::Impl::buildUi()
 
     playerLayout->addWidget(trackTitleLabel);
     playerLayout->addWidget(trackDetailsLabel);
+    playerLayout->addWidget(trackUrlLabel);
     playerLayout->addWidget(timeLabel);
     playerLayout->addWidget(seekSlider);
 
@@ -278,10 +308,14 @@ void MainWindow::Impl::buildUi()
     auto *playlistButtonsLayout = new QHBoxLayout;
     auto *addButton = new QPushButton(QStringLiteral("Ajouter"), playlistGroup);
     removeButton = new QPushButton(QStringLiteral("Retirer"), playlistGroup);
+    auto *urlButton = new QPushButton(QStringLiteral("URL"), playlistGroup);
+    urlButton->setObjectName(QStringLiteral("urlButton"));
+    urlButton->setToolTip(QStringLiteral("Ajouter une piste audio par URL"));
     auto *loadButton = new QPushButton(QStringLiteral("Ouvrir M3U"), playlistGroup);
     auto *saveButton = new QPushButton(QStringLiteral("Enregistrer M3U"), playlistGroup);
     playlistButtonsLayout->addWidget(addButton);
     playlistButtonsLayout->addWidget(removeButton);
+    playlistButtonsLayout->addWidget(urlButton);
     playlistButtonsLayout->addStretch();
     playlistButtonsLayout->addWidget(loadButton);
     playlistButtonsLayout->addWidget(saveButton);
@@ -397,6 +431,7 @@ void MainWindow::Impl::buildUi()
     });
     QObject::connect(addButton, &QPushButton::clicked, window, [this]() { openFiles(); });
     QObject::connect(removeButton, &QPushButton::clicked, window, [this]() { removeSelected(); });
+    QObject::connect(urlButton, &QPushButton::clicked, window, [this]() { openStream(); });
     QObject::connect(loadButton, &QPushButton::clicked, window, [this]() { loadPlaylist(); });
     QObject::connect(saveButton, &QPushButton::clicked, window, [this]() { savePlaylist(); });
 }
@@ -584,6 +619,8 @@ int MainWindow::Impl::addSource(const QUrl &source, const QString &location,
     const int row = model->addTrack(track);
     if (probeLocalFile) {
         startProbe(source, location);
+    } else {
+        fetchRemoteTitle(source);
     }
     return row;
 }
@@ -628,6 +665,79 @@ void MainWindow::Impl::startProbe(const QUrl &source, const QString &filePath)
     watcher->setFuture(QtConcurrent::run([filePath]() { return MediaProbe::probe(filePath); }));
 }
 
+void MainWindow::Impl::fetchRemoteTitle(const QUrl &source)
+{
+    if (!isYouTubeHost(source.host().toLower())) {
+        return;
+    }
+
+    QUrl endpoint(QStringLiteral("https://www.youtube.com/oembed"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("url"), source.toString());
+    query.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
+    endpoint.setQuery(query);
+
+    QNetworkRequest request(endpoint);
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("WinAmpSharp/0.1"));
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply *reply = networkManager.get(request);
+    metadataReplies.insert(reply);
+    QTimer::singleShot(15000, reply, [reply]() {
+        if (reply->isRunning()) {
+            reply->abort();
+        }
+    });
+
+    QObject::connect(reply, &QNetworkReply::finished, window,
+                     [this, reply, source]() {
+                         metadataReplies.remove(reply);
+                         const QNetworkReply::NetworkError error = reply->error();
+                         const QString errorMessage = reply->errorString();
+                         const QByteArray payload = reply->readAll();
+                         reply->deleteLater();
+                         if (shuttingDown) {
+                             return;
+                         }
+                         if (error != QNetworkReply::NoError) {
+                             window->statusBar()->showMessage(
+                                 QStringLiteral("Titre distant indisponible : %1").arg(errorMessage), 7000);
+                             return;
+                         }
+
+                         QJsonParseError parseError;
+                         const QJsonDocument document = QJsonDocument::fromJson(payload, &parseError);
+                         if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+                             window->statusBar()->showMessage(
+                                 QStringLiteral("Réponse de métadonnées YouTube invalide."), 7000);
+                             return;
+                         }
+
+                         const QJsonObject object = document.object();
+                         const QString title = object.value(QStringLiteral("title")).toString().trimmed();
+                         const QString author = object.value(QStringLiteral("author_name")).toString().trimmed();
+                         const int row = findRow(source);
+                         if (title.isEmpty() || row < 0) {
+                             return;
+                         }
+                         auto track = model->trackAt(row);
+                         if (!track) {
+                             return;
+                         }
+
+                         track->title = title;
+                         if (!author.isEmpty()) {
+                             track->artist = author;
+                         }
+                         model->updateTrack(row, *track);
+                         if (row == currentRow) {
+                             updateNowPlaying();
+                         }
+                         window->statusBar()->showMessage(
+                             QStringLiteral("Titre YouTube mis à jour : %1").arg(title), 5000);
+                     });
+}
+
 int MainWindow::Impl::findRow(const QUrl &source) const
 {
     for (int row = 0; row < model->count(); ++row) {
@@ -643,9 +753,9 @@ void MainWindow::Impl::openStream()
 {
     bool accepted = false;
     const QString text = QInputDialog::getText(
-        window, QStringLiteral("Ajouter un flux"),
-        QStringLiteral("URL HTTP, HTTPS, RTSP ou RTMP :"), QLineEdit::Normal,
-        QStringLiteral("https://"), &accepted).trimmed();
+        window, QStringLiteral("Ajouter une piste par URL"),
+        QStringLiteral("URL de la piste audio (HTTP, HTTPS, RTSP ou RTMP) :"),
+        QLineEdit::Normal, QStringLiteral("https://"), &accepted).trimmed();
     if (!accepted || text.isEmpty()) {
         return;
     }
@@ -659,9 +769,19 @@ void MainWindow::Impl::openStream()
         return;
     }
 
-    QString title = url.fileName();
-    if (title.isEmpty()) {
-        title = url.host().isEmpty() ? url.toString() : url.host();
+    const QString host = url.host().toLower();
+    const QUrlQuery query(url);
+    QString title;
+    if ((host == QStringLiteral("youtube.com") || host.endsWith(QStringLiteral(".youtube.com")))
+        && query.hasQueryItem(QStringLiteral("v"))) {
+        title = QStringLiteral("YouTube — %1").arg(query.queryItemValue(QStringLiteral("v")));
+    } else if (host == QStringLiteral("youtu.be")) {
+        title = QStringLiteral("YouTube — %1").arg(url.path().mid(1));
+    } else {
+        title = url.fileName();
+    }
+    if (title.isEmpty() || title == QStringLiteral("watch") || title == QStringLiteral("YouTube — ")) {
+        title = host.isEmpty() ? url.toString() : host;
     }
     addSource(url, url.toString(), title, false);
 }
@@ -844,6 +964,8 @@ void MainWindow::Impl::updateNowPlaying()
         trackDetailsLabel->setText(model->count() == 0
                                        ? QStringLiteral("Ajoutez des fichiers audio pour commencer.")
                                        : QStringLiteral("Double-cliquez sur un titre pour écouter."));
+        trackUrlLabel->clear();
+        trackUrlLabel->setToolTip(QString());
         window->setWindowTitle(QStringLiteral("WinAmp# %1 — MVP audio")
                                    .arg(QApplication::applicationVersion()));
         return;
@@ -867,7 +989,9 @@ void MainWindow::Impl::updateNowPlaying()
     } else if (track->channels > 2) {
         details << QStringLiteral("%1 canaux").arg(track->channels);
     }
-    trackDetailsLabel->setText(details.isEmpty() ? track->filePath : details.join(QStringLiteral("  •  ")));
+    trackDetailsLabel->setText(details.join(QStringLiteral("  •  ")));
+    trackUrlLabel->setText(track->filePath);
+    trackUrlLabel->setToolTip(track->filePath);
     window->setWindowTitle(QStringLiteral("%1 — WinAmp#").arg(track->title));
 }
 
