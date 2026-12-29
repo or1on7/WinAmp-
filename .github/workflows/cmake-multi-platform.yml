@@ -48,6 +48,17 @@ jobs:
       working-directory: build
       run: ctest --build-config ${{ env.BUILD_TYPE }} --output-on-failure
 
+    - name: Publish test logs on failure
+      if: failure()
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: test-logs-ubuntu-${{ matrix.c_compiler }}
+        path: |
+          build/Testing/Temporary/LastTest.log
+          build/Testing/Temporary/LastTestsFailed.log
+        if-no-files-found: ignore
+        retention-days: 3
+
   build-windows:
     runs-on: windows-latest
     defaults:
@@ -98,3 +109,14 @@ jobs:
     - name: Test
       working-directory: build
       run: ctest --build-config ${{ env.BUILD_TYPE }} --output-on-failure
+
+    - name: Publish test logs on failure
+      if: failure()
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: test-logs-windows
+        path: |
+          build/Testing/Temporary/LastTest.log
+          build/Testing/Temporary/LastTestsFailed.log
+        if-no-files-found: ignore
+        retention-days: 3
