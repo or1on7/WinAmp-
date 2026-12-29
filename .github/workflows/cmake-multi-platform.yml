@@ -130,6 +130,20 @@ jobs:
       working-directory: build
       run: ctest --build-config ${{ env.BUILD_TYPE }} --output-on-failure
 
+    - name: Diagnose VLC engine test
+      if: failure()
+      run: |
+        set +e
+        build/vlc_engine_test.exe -v2 > build/vlc-engine-direct.log 2>&1
+        echo "full_exit=$?" >> build/vlc-engine-direct.log
+        build/vlc_engine_test.exe defaults >> build/vlc-engine-direct.log 2>&1
+        echo "defaults_exit=$?" >> build/vlc-engine-direct.log
+        build/vlc_engine_test.exe equalizerLimits >> build/vlc-engine-direct.log 2>&1
+        echo "equalizerLimits_exit=$?" >> build/vlc-engine-direct.log
+        build/vlc_engine_test.exe clearMedia >> build/vlc-engine-direct.log 2>&1
+        echo "clearMedia_exit=$?" >> build/vlc-engine-direct.log
+        exit 0
+
     - name: Publish test logs on failure
       if: failure()
       uses: actions/upload-artifact@v7.0.2
@@ -139,6 +153,7 @@ jobs:
           build/Testing/Temporary/LastTest.log
           build/Testing/Temporary/LastTestsFailed.log
           build/runtime-dependencies.txt
+          build/vlc-engine-direct.log
         if-no-files-found: ignore
         retention-days: 3
 
@@ -155,5 +170,5 @@ jobs:
     - name: Publish CTest annotations
       if: failure()
       run: |
-        report="$(awk 'BEGIN { ORS="%0A" } { gsub(/%/, "%25"); gsub(/\r/, "%0D"); print }' build/Testing/Temporary/LastTest.log build/runtime-dependencies.txt | tail -120)"
+        report="$(awk 'BEGIN { ORS="%0A" } { gsub(/%/, "%25"); gsub(/\r/, "%0D"); print }' build/vlc-engine-direct.log build/Testing/Temporary/LastTest.log build/runtime-dependencies.txt | tail -160)"
         printf '::error title=CTest report::%s\n' "$report"
