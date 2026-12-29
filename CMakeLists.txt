@@ -10,9 +10,11 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+
 find_package(Qt6 REQUIRED COMPONENTS Core Widgets Concurrent Network Test)
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(LIBVLC REQUIRED IMPORTED_TARGET libvlc)
+find_package(LibVLC REQUIRED)
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
 
 add_library(winampsharp_core
@@ -32,7 +34,7 @@ target_include_directories(winampsharp_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/
 target_link_libraries(winampsharp_core
     PUBLIC
         Qt6::Core
-        PkgConfig::LIBVLC
+        LibVLC::LibVLC
         PkgConfig::FFMPEG
 )
 

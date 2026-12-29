@@ -148,13 +148,15 @@ L’historique peut contenir des URL privées. Il doit être protégé comme tou
 | Package cible | AppImage, Deb/RPM à finaliser | ZIP portable puis installateur Windows | `.app` et DMG signés/notariés |
 | Lancement actuel | Script X11/XWayland, PulseAudio et `/dev/snd` | Lanceur natif, sans script Linux | Lanceur natif, sans script Linux |
 
-### Chantiers CMake identifiés
+### Découverte des dépendances
 
-Le `CMakeLists.txt` actuel utilise `find_package(PkgConfig REQUIRED)` et `pkg_check_modules` sans condition. Cela convient au conteneur Ubuntu, mais pas à une toolchain Windows/macOS standard. La cible devra :
+Le projet utilise désormais `cmake/FindLibVLC.cmake` : `pkg-config` sous Linux et les chemins `LIBVLC_ROOT`, `sdk/include`, `sdk/lib` et `libvlc.dll` sous Windows. FFmpeg reste découvert avec `pkg-config`, fourni par les paquets Ubuntu et par MSYS2 dans la CI Windows.
 
-- conditionner `PkgConfig` aux environnements qui le fournissent ;
-- ajouter des modules `FindLibVLC` et `FindFFmpeg` ou des packages config natifs ;
-- définir des cibles importées avec includes, bibliothèques et plugins ;
+Pour les toolchains MSVC ou macOS sans `pkg-config`, les travaux restants sont :
+
+- étendre `FindLibVLC` aux autres SDK et architectures ;
+- ajouter un module `FindFFmpeg` natif ou des packages config équivalents ;
+- définir les cibles importées avec includes, bibliothèques et plugins ;
 - limiter l’installation du fichier `.desktop` à Linux ;
 - ajouter les règles de bundle et d’installation propres à Windows/macOS.
 
@@ -196,10 +198,10 @@ Les tests YouTube réels restent **manuels et optionnels**, avec le cookie de l�
 
 ### CI actuelle et cible
 
-Un workflow starter (`.github/workflows/cmake-multi-platform.yml`) est présent pour `ubuntu-latest` et `windows-latest`. Il n’installe pas les dépendances Qt/libVLC/FFmpeg et ne contient pas de job macOS : il doit être complété avant de pouvoir valider les builds natifs. La matrice cible reste :
+Les workflows ont été étendus pour installer les dépendances avant configuration : paquets `apt` sous Ubuntu, MSYS2 UCRT64 et SDK VLC 3.0.24 sous Windows. Leur exécution sur les runners reste à valider et macOS n’est pas encore inclus. La matrice cible est :
 
 ```text
-windows-latest / MSVC / tests + package Windows
+windows-latest / MinGW UCRT64 / tests + package Windows
 ubuntu-latest / Podman ou natif / tests + package Linux
 macos-latest / Clang / tests + bundle macOS
 ```

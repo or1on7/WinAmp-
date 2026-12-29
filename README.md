@@ -32,7 +32,7 @@ Limites assumées du MVP : pas de vidéo, de visualiseur FFT, de moteur de skins
 
 Podman sous Windows/macOS produit uniquement un binaire Linux. Les versions natives devront être compilées sur leurs systèmes respectifs. Les chemins `/src`, le lanceur X11/PulseAudio et les assets yt-dlp/Deno Linux x86_64 sont des éléments propres au conteneur, à isoler du cœur portable.
 
-Un workflow starter (`.github/workflows/cmake-multi-platform.yml`) existe pour Ubuntu et Windows, mais il n’installe pas les dépendances Qt/libVLC/FFmpeg et ne contient pas de job macOS. Il ne constitue donc pas encore une validation multiplateforme complète.
+Les workflows Ubuntu et Windows installent désormais les dépendances avant configuration : paquets `apt` sous Ubuntu, MSYS2 UCRT64 et SDK VLC 3.0.24 sous Windows, avec un module `FindLibVLC` dédié. Leur exécution sur les runners reste à valider. macOS n’est pas encore inclus dans la matrice.
 
 La conception détaillée, les abstractions de plateforme et la feuille de route sont dans [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
@@ -144,7 +144,7 @@ Si le son ou l’affichage est refusé par la configuration de la machine, lance
 
 ## Build natif
 
-Avec Qt 6, CMake, Ninja, pkg-config, libVLC et les développeurs FFmpeg installés, sous Linux. Pour Windows et macOS, des modules CMake natifs restent à ajouter selon [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) ; la procédure `pkg-config` ci-dessous ne constitue pas encore une toolchain native pour ces systèmes :
+Avec Qt 6, CMake, Ninja, pkg-config, libVLC et les développeurs FFmpeg installés, sous Linux. `FindLibVLC` est désormais disponible pour Linux et le SDK Windows ; un module `FindFFmpeg` natif reste à ajouter pour les environnements sans `pkg-config`, notamment certains builds MSVC et macOS, selon [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) :
 
 ```bash
 cmake --preset release
