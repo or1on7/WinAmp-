@@ -1,5 +1,6 @@
 #include "playback/VlcEngine.hpp"
 
+#include <QFile>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -51,7 +52,11 @@ void VlcEngineTest::clearMedia()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
-    const QUrl source = QUrl::fromLocalFile(directory.filePath(QStringLiteral("track.wav")));
+    const QString mediaPath = directory.filePath(QStringLiteral("track.wav"));
+    QFile mediaFile(mediaPath);
+    QVERIFY(mediaFile.open(QIODevice::WriteOnly));
+    mediaFile.close();
+    const QUrl source = QUrl::fromLocalFile(mediaPath);
 
     VlcEngine engine;
     QVERIFY2(engine.isValid(), qPrintable(engine.initializationError()));
