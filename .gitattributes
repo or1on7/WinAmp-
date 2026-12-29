@@ -1,0 +1,13 @@
+* text=auto eol=lf
+
+# Ressources binaires à ne pas convertir.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.icns binary
+*.wav binary
+*.mp3 binary
+*.flac binary
+*.ogg binary
+*.opus binary

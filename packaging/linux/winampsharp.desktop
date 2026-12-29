@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=WinAmp#
+Comment=Lecteur audio multiplateforme basé sur Qt, libVLC et FFmpeg
+Exec=winampsharp
+Icon=winampsharp
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=audio;musique;lecteur;vlc;ffmpeg;

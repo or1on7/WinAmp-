@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/">
+        <file>styles/default.qss</file>
+        <file>icons/winampsharp.svg</file>
+    </qresource>
+</RCC>

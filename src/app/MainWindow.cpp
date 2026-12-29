@@ -1,0 +1,968 @@
+#include "app/MainWindow.hpp"
+
+#include "media/MediaProbe.hpp"
+#include "playback/VlcEngine.hpp"
+#include "playlist/PlaylistModel.hpp"
+#include "util/TimeFormat.hpp"
+
+#include <QAbstractItemView>
+#include <QAction>
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFutureWatcher>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QKeySequence>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QModelIndex>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QSlider>
+#include <QStatusBar>
+#include <QTableView>
+#include <QTextStream>
+#include <QTimer>
+#include <QUrl>
+#include <QVBoxLayout>
+#include <QPushButton>
+#include <QSet>
+#include <QVariantList>
+#include <QtConcurrent/QtConcurrent>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace {
+
+QString elapsedTime(qint64 milliseconds)
+{
+    return milliseconds <= 0 ? QStringLiteral("00:00")
+                             : TimeFormat::toString(milliseconds);
+}
+
+QString durationTime(qint64 milliseconds)
+{
+    return TimeFormat::toString(milliseconds);
+}
+
+QString frequencyText(double frequency)
+{
+    if (frequency >= 1000.0) {
+        return QStringLiteral("%1k").arg(frequency / 1000.0, 0, 'g', 3);
+    }
+    return QString::number(static_cast<int>(frequency));
+}
+
+} // namespace
+
+class MainWindow::Impl
+{
+public:
+    explicit Impl(MainWindow *mainWindow)
+        : window(mainWindow)
+        , engine(std::make_unique<VlcEngine>())
+        , model(std::make_unique<PlaylistModel>())
+    {
+        buildUi();
+        connectSignals();
+        restoreSettings();
+        updateNowPlaying();
+        updateState(engine->state());
+        pollPosition();
+    }
+
+    void shutdown()
+    {
+        if (shuttingDown) {
+            return;
+        }
+        shuttingDown = true;
+        positionTimer.stop();
+        saveSettings();
+
+        for (QFutureWatcher<MediaInfo> *watcher : std::as_const(probeWatchers)) {
+            QObject::disconnect(watcher, nullptr, window, nullptr);
+            delete watcher;
+        }
+        probeWatchers.clear();
+        engine->stop();
+    }
+
+    MainWindow *window;
+    std::unique_ptr<VlcEngine> engine;
+    std::unique_ptr<PlaylistModel> model;
+    QSettings settings;
+
+    QTableView *playlistView = nullptr;
+    QLabel *trackTitleLabel = nullptr;
+    QLabel *trackDetailsLabel = nullptr;
+    QLabel *timeLabel = nullptr;
+    QLabel *volumeValueLabel = nullptr;
+    QLabel *preampValueLabel = nullptr;
+    QLabel *engineLabel = nullptr;
+    QSlider *seekSlider = nullptr;
+    QSlider *volumeSlider = nullptr;
+    QSlider *preampSlider = nullptr;
+    QPushButton *previousButton = nullptr;
+    QPushButton *playButton = nullptr;
+    QPushButton *pauseButton = nullptr;
+    QPushButton *stopButton = nullptr;
+    QPushButton *nextButton = nullptr;
+    QPushButton *removeButton = nullptr;
+    QCheckBox *equalizerCheckBox = nullptr;
+    QComboBox *presetComboBox = nullptr;
+    QVector<QSlider *> bandSliders;
+    QVector<QLabel *> bandValueLabels;
+    QSet<QFutureWatcher<MediaInfo> *> probeWatchers;
+    QTimer positionTimer;
+    QString lastDirectory;
+    int currentRow = -1;
+    bool shuttingDown = false;
+
+    void buildUi();
+    void connectSignals();
+    void restoreSettings();
+    void saveSettings();
+    void openFiles();
+    void openStream();
+    void loadPlaylist();
+    void savePlaylist() const;
+    void addFiles(const QStringList &files);
+    int addSource(const QUrl &source, const QString &location,
+                  const QString &fallbackTitle, bool probeLocalFile);
+    void startProbe(const QUrl &source, const QString &filePath);
+    int findRow(const QUrl &source) const;
+    void removeSelected();
+    void playRow(int row);
+    void startOrResumePlayback();
+    void playNext();
+    void playPrevious();
+    void updateNowPlaying();
+    void updateState(VlcEngine::State state);
+    void pollPosition();
+    void seekToSlider(int value);
+    void applyEqualizer();
+    void applyPreset(int index);
+    void markCustomPreset();
+};
+
+void MainWindow::Impl::buildUi()
+{
+    window->setWindowTitle(QStringLiteral("WinAmp# %1 — MVP audio")
+                               .arg(QApplication::applicationVersion()));
+    window->setMinimumSize(940, 640);
+    window->resize(1120, 760);
+
+    auto *central = new QWidget(window);
+    auto *outerLayout = new QVBoxLayout(central);
+    outerLayout->setContentsMargins(14, 12, 14, 12);
+    outerLayout->setSpacing(12);
+
+    auto *brandLayout = new QHBoxLayout;
+    auto *brandLabel = new QLabel(QStringLiteral("WINAMP#"), central);
+    brandLabel->setObjectName(QStringLiteral("brandLabel"));
+    auto *subtitleLabel = new QLabel(QStringLiteral("LECTEUR AUDIO  •  MVP"), central);
+    subtitleLabel->setStyleSheet(QStringLiteral("color: #9fb0bc; letter-spacing: 1px;"));
+    brandLayout->addWidget(brandLabel);
+    brandLayout->addWidget(subtitleLabel);
+    brandLayout->addStretch();
+    auto *technologyLabel = new QLabel(QStringLiteral("Qt 6  •  libVLC  •  FFmpeg"), central);
+    technologyLabel->setStyleSheet(QStringLiteral("color: #65727c;"));
+    brandLayout->addWidget(technologyLabel);
+    outerLayout->addLayout(brandLayout);
+
+    auto *playerGroup = new QGroupBox(QStringLiteral("Lecture en cours"), central);
+    auto *playerLayout = new QVBoxLayout(playerGroup);
+    trackTitleLabel = new QLabel(QStringLiteral("Aucun titre sélectionné"), playerGroup);
+    trackTitleLabel->setObjectName(QStringLiteral("trackTitleLabel"));
+    trackDetailsLabel = new QLabel(QStringLiteral("Ajoutez des fichiers audio pour commencer."), playerGroup);
+    trackDetailsLabel->setStyleSheet(QStringLiteral("color: #9fb0bc;"));
+    timeLabel = new QLabel(QStringLiteral("00:00 / --:--"), playerGroup);
+    timeLabel->setObjectName(QStringLiteral("timeLabel"));
+    timeLabel->setAlignment(Qt::AlignCenter);
+
+    seekSlider = new QSlider(Qt::Horizontal, playerGroup);
+    seekSlider->setRange(0, 1000);
+    seekSlider->setToolTip(QStringLiteral("Position dans le titre"));
+
+    playerLayout->addWidget(trackTitleLabel);
+    playerLayout->addWidget(trackDetailsLabel);
+    playerLayout->addWidget(timeLabel);
+    playerLayout->addWidget(seekSlider);
+
+    auto *transportLayout = new QHBoxLayout;
+    previousButton = new QPushButton(QStringLiteral("Précédent"), playerGroup);
+    playButton = new QPushButton(QStringLiteral("Lecture"), playerGroup);
+    playButton->setObjectName(QStringLiteral("playButton"));
+    playButton->setShortcut(QKeySequence(QStringLiteral("Space")));
+    playButton->setToolTip(QStringLiteral("Lire ou reprendre (Espace)"));
+    pauseButton = new QPushButton(QStringLiteral("Pause"), playerGroup);
+    pauseButton->setObjectName(QStringLiteral("pauseButton"));
+    pauseButton->setShortcut(QKeySequence(QStringLiteral("Space")));
+    pauseButton->setToolTip(QStringLiteral("Mettre en pause (Espace)"));
+    stopButton = new QPushButton(QStringLiteral("Stop"), playerGroup);
+    nextButton = new QPushButton(QStringLiteral("Suivant"), playerGroup);
+    transportLayout->addWidget(previousButton);
+    transportLayout->addWidget(playButton);
+    transportLayout->addWidget(pauseButton);
+    transportLayout->addWidget(stopButton);
+    transportLayout->addWidget(nextButton);
+    transportLayout->addStretch();
+    transportLayout->addWidget(new QLabel(QStringLiteral("Volume"), playerGroup));
+    volumeSlider = new QSlider(Qt::Horizontal, playerGroup);
+    volumeSlider->setRange(0, 100);
+    volumeSlider->setValue(80);
+    volumeSlider->setMaximumWidth(170);
+    volumeSlider->setToolTip(QStringLiteral("Volume de sortie"));
+    volumeValueLabel = new QLabel(QStringLiteral("80 %"), playerGroup);
+    volumeValueLabel->setMinimumWidth(46);
+    volumeValueLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    transportLayout->addWidget(volumeSlider);
+    transportLayout->addWidget(volumeValueLabel);
+    playerLayout->addLayout(transportLayout);
+    outerLayout->addWidget(playerGroup);
+
+    auto *contentLayout = new QHBoxLayout;
+    auto *playlistGroup = new QGroupBox(QStringLiteral("Playlist"), central);
+    auto *playlistLayout = new QVBoxLayout(playlistGroup);
+    playlistView = new QTableView(playlistGroup);
+    playlistView->setModel(model.get());
+    playlistView->setSelectionBehavior(QAbstractItemView::SelectRows);
+    playlistView->setSelectionMode(QAbstractItemView::SingleSelection);
+    playlistView->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    playlistView->setAlternatingRowColors(true);
+    playlistView->verticalHeader()->setVisible(false);
+    playlistView->horizontalHeader()->setSectionResizeMode(PlaylistModel::TitleColumn,
+                                                            QHeaderView::Stretch);
+    playlistView->horizontalHeader()->setSectionResizeMode(PlaylistModel::ArtistColumn,
+                                                            QHeaderView::ResizeToContents);
+    playlistView->horizontalHeader()->setSectionResizeMode(PlaylistModel::DurationColumn,
+                                                            QHeaderView::ResizeToContents);
+    playlistView->setMinimumSize(430, 260);
+    playlistLayout->addWidget(playlistView);
+
+    auto *playlistButtonsLayout = new QHBoxLayout;
+    auto *addButton = new QPushButton(QStringLiteral("Ajouter"), playlistGroup);
+    removeButton = new QPushButton(QStringLiteral("Retirer"), playlistGroup);
+    auto *loadButton = new QPushButton(QStringLiteral("Ouvrir M3U"), playlistGroup);
+    auto *saveButton = new QPushButton(QStringLiteral("Enregistrer M3U"), playlistGroup);
+    playlistButtonsLayout->addWidget(addButton);
+    playlistButtonsLayout->addWidget(removeButton);
+    playlistButtonsLayout->addStretch();
+    playlistButtonsLayout->addWidget(loadButton);
+    playlistButtonsLayout->addWidget(saveButton);
+    playlistLayout->addLayout(playlistButtonsLayout);
+    contentLayout->addWidget(playlistGroup, 1);
+
+    auto *equalizerGroup = new QGroupBox(QStringLiteral("Égaliseur"), central);
+    equalizerGroup->setMinimumWidth(420);
+    equalizerGroup->setMaximumWidth(470);
+    auto *equalizerLayout = new QVBoxLayout(equalizerGroup);
+    auto *equalizerOptionsLayout = new QHBoxLayout;
+    equalizerCheckBox = new QCheckBox(QStringLiteral("Actif"), equalizerGroup);
+    equalizerCheckBox->setChecked(true);
+    presetComboBox = new QComboBox(equalizerGroup);
+    presetComboBox->addItems({QStringLiteral("Personnalisé"), QStringLiteral("Plat"),
+                              QStringLiteral("Rock"), QStringLiteral("Pop"),
+                              QStringLiteral("Jazz"), QStringLiteral("Classique"),
+                              QStringLiteral("Voix")});
+    equalizerOptionsLayout->addWidget(equalizerCheckBox);
+    equalizerOptionsLayout->addStretch();
+    equalizerOptionsLayout->addWidget(new QLabel(QStringLiteral("Preset"), equalizerGroup));
+    equalizerOptionsLayout->addWidget(presetComboBox);
+    equalizerLayout->addLayout(equalizerOptionsLayout);
+
+    auto *bandsLayout = new QHBoxLayout;
+    bandsLayout->setSpacing(5);
+    auto *preampLayout = new QVBoxLayout;
+    auto *preampTitleLabel = new QLabel(QStringLiteral("Pré"), equalizerGroup);
+    preampTitleLabel->setAlignment(Qt::AlignCenter);
+    preampValueLabel = new QLabel(QStringLiteral("0"), equalizerGroup);
+    preampValueLabel->setAlignment(Qt::AlignCenter);
+    preampSlider = new QSlider(Qt::Vertical, equalizerGroup);
+    preampSlider->setRange(-20, 20);
+    preampSlider->setValue(0);
+    preampSlider->setToolTip(QStringLiteral("Préamplification en dB"));
+    auto *preampUnitLabel = new QLabel(QStringLiteral("dB"), equalizerGroup);
+    preampUnitLabel->setAlignment(Qt::AlignCenter);
+    preampLayout->addWidget(preampTitleLabel);
+    preampLayout->addWidget(preampValueLabel);
+    preampLayout->addWidget(preampSlider, 1, Qt::AlignHCenter);
+    preampLayout->addWidget(preampUnitLabel);
+    bandsLayout->addLayout(preampLayout);
+
+    for (int index = 0; index < VlcEngine::bandCount(); ++index) {
+        auto *bandLayout = new QVBoxLayout;
+        auto *valueLabel = new QLabel(QStringLiteral("0"), equalizerGroup);
+        valueLabel->setAlignment(Qt::AlignCenter);
+        auto *slider = new QSlider(Qt::Vertical, equalizerGroup);
+        slider->setRange(-20, 20);
+        slider->setValue(0);
+        slider->setFixedWidth(30);
+        slider->setToolTip(QStringLiteral("%1 Hz").arg(VlcEngine::bandFrequency(index)));
+        auto *frequencyLabel = new QLabel(frequencyText(VlcEngine::bandFrequency(index)),
+                                          equalizerGroup);
+        frequencyLabel->setAlignment(Qt::AlignCenter);
+        frequencyLabel->setStyleSheet(QStringLiteral("color: #9fb0bc; font-size: 11px;"));
+        bandLayout->addWidget(valueLabel);
+        bandLayout->addWidget(slider, 1, Qt::AlignHCenter);
+        bandLayout->addWidget(frequencyLabel);
+        bandsLayout->addLayout(bandLayout);
+        bandSliders.append(slider);
+        bandValueLabels.append(valueLabel);
+    }
+    equalizerLayout->addLayout(bandsLayout, 1);
+    auto *equalizerHint = new QLabel(QStringLiteral("Gains en dB • −20 à +20"), equalizerGroup);
+    equalizerHint->setAlignment(Qt::AlignCenter);
+    equalizerHint->setStyleSheet(QStringLiteral("color: #65727c; font-size: 11px;"));
+    equalizerLayout->addWidget(equalizerHint);
+    contentLayout->addWidget(equalizerGroup);
+    outerLayout->addLayout(contentLayout, 1);
+
+    window->setCentralWidget(central);
+    engineLabel = new QLabel(window);
+    engineLabel->setText(engine->isValid() ? QStringLiteral("libVLC prêt")
+                                           : QStringLiteral("libVLC indisponible"));
+    window->statusBar()->addPermanentWidget(engineLabel);
+    window->statusBar()->showMessage(engine->isValid()
+                                         ? QStringLiteral("Prêt")
+                                         : engine->initializationError(), 10000);
+
+    QMenu *fileMenu = window->menuBar()->addMenu(QStringLiteral("Fichier"));
+    QAction *openAction = fileMenu->addAction(QStringLiteral("Ajouter des fichiers…"));
+    openAction->setShortcut(QKeySequence::Open);
+    QAction *streamAction = fileMenu->addAction(QStringLiteral("Ajouter un flux…"));
+    fileMenu->addSeparator();
+    QAction *loadAction = fileMenu->addAction(QStringLiteral("Ouvrir une playlist M3U…"));
+    loadAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+O")));
+    QAction *saveAction = fileMenu->addAction(QStringLiteral("Enregistrer la playlist M3U…"));
+    saveAction->setShortcut(QKeySequence::Save);
+    fileMenu->addSeparator();
+    QAction *removeAction = fileMenu->addAction(QStringLiteral("Retirer la sélection"));
+    removeAction->setShortcut(QKeySequence(QStringLiteral("Del")));
+    QAction *quitAction = fileMenu->addAction(QStringLiteral("Quitter"));
+    quitAction->setShortcut(QKeySequence::Quit);
+
+    QMenu *helpMenu = window->menuBar()->addMenu(QStringLiteral("Aide"));
+    QAction *aboutAction = helpMenu->addAction(QStringLiteral("À propos de WinAmp#"));
+
+    QObject::connect(openAction, &QAction::triggered, window, [this]() { openFiles(); });
+    QObject::connect(streamAction, &QAction::triggered, window, [this]() { openStream(); });
+    QObject::connect(loadAction, &QAction::triggered, window, [this]() { loadPlaylist(); });
+    QObject::connect(saveAction, &QAction::triggered, window, [this]() { savePlaylist(); });
+    QObject::connect(removeAction, &QAction::triggered, window, [this]() { removeSelected(); });
+    QObject::connect(quitAction, &QAction::triggered, window, &QWidget::close);
+    QObject::connect(aboutAction, &QAction::triggered, window, [this]() {
+        QMessageBox::about(window, QStringLiteral("À propos de WinAmp#"),
+                           QStringLiteral("WinAmp# %1\n\nMVP audio multiplateforme basé sur Qt 6, "
+                                           "libVLC et FFmpeg.\n\nInterface originale inspirée des "
+                                           "lecteurs compacts ; projet non affilié à WinAmp.")
+                               .arg(QApplication::applicationVersion()));
+    });
+    QObject::connect(addButton, &QPushButton::clicked, window, [this]() { openFiles(); });
+    QObject::connect(removeButton, &QPushButton::clicked, window, [this]() { removeSelected(); });
+    QObject::connect(loadButton, &QPushButton::clicked, window, [this]() { loadPlaylist(); });
+    QObject::connect(saveButton, &QPushButton::clicked, window, [this]() { savePlaylist(); });
+}
+
+void MainWindow::Impl::connectSignals()
+{
+    qRegisterMetaType<VlcEngine::State>("VlcEngine::State");
+
+    QObject::connect(playButton, &QPushButton::clicked, window,
+                     [this]() { startOrResumePlayback(); });
+    QObject::connect(pauseButton, &QPushButton::clicked, window, [this]() {
+        engine->setPaused(true);
+    });
+    QObject::connect(stopButton, &QPushButton::clicked, window, [this]() {
+        engine->stop();
+        pollPosition();
+    });
+    QObject::connect(previousButton, &QPushButton::clicked, window, [this]() { playPrevious(); });
+    QObject::connect(nextButton, &QPushButton::clicked, window, [this]() { playNext(); });
+    QObject::connect(playlistView, &QTableView::doubleClicked, window,
+                     [this](const QModelIndex &index) {
+                         if (index.isValid()) {
+                             playRow(index.row());
+                         }
+                     });
+    QObject::connect(seekSlider, &QSlider::sliderMoved, window,
+                     [this](int value) { seekToSlider(value); });
+    QObject::connect(volumeSlider, &QSlider::valueChanged, window, [this](int value) {
+        engine->setVolume(value);
+        volumeValueLabel->setText(QStringLiteral("%1 %").arg(value));
+    });
+    QObject::connect(equalizerCheckBox, &QCheckBox::toggled, window, [this](bool enabled) {
+        engine->setEqualizerEnabled(enabled);
+    });
+    QObject::connect(presetComboBox, &QComboBox::currentIndexChanged, window,
+                     [this](int index) { applyPreset(index); });
+    QObject::connect(preampSlider, &QSlider::valueChanged, window, [this](int value) {
+        preampValueLabel->setText(QString::number(value));
+        engine->setPreamp(value);
+        markCustomPreset();
+    });
+    for (int index = 0; index < bandSliders.size(); ++index) {
+        QObject::connect(bandSliders[index], &QSlider::valueChanged, window,
+                         [this, index](int value) {
+                             bandValueLabels[index]->setText(QString::number(value));
+                             engine->setBandGain(index, value);
+                             markCustomPreset();
+                         });
+    }
+
+    QObject::connect(engine.get(), &VlcEngine::stateChanged, window,
+                     [this](VlcEngine::State state) { updateState(state); });
+    QObject::connect(engine.get(), &VlcEngine::errorOccurred, window,
+                     [this](const QString &message) {
+                         window->statusBar()->showMessage(message, 10000);
+                     });
+    QObject::connect(engine.get(), &VlcEngine::mediaEnded, window, [this]() {
+        if (currentRow + 1 < model->count()) {
+            playRow(currentRow + 1);
+        } else {
+            pollPosition();
+        }
+    });
+    QObject::connect(model.get(), &QAbstractItemModel::rowsRemoved, window,
+                     [this](const QModelIndex &, int first, int last) {
+                         if (currentRow >= first && currentRow <= last) {
+                             engine->clearMedia();
+                             currentRow = -1;
+                             updateNowPlaying();
+                             pollPosition();
+                         } else if (currentRow > last) {
+                             currentRow -= last - first + 1;
+                         }
+                         updateState(engine->state());
+                     });
+    QObject::connect(model.get(), &QAbstractItemModel::rowsInserted, window,
+                     [this](const QModelIndex &, int, int) { updateState(engine->state()); });
+    QObject::connect(&positionTimer, &QTimer::timeout, window, [this]() { pollPosition(); });
+    positionTimer.start(250);
+}
+
+void MainWindow::Impl::restoreSettings()
+{
+    volumeSlider->setValue(settings.value(QStringLiteral("audio/volume"), 80).toInt());
+    engine->setVolume(volumeSlider->value());
+    volumeValueLabel->setText(QStringLiteral("%1 %").arg(volumeSlider->value()));
+
+    preampSlider->setValue(settings.value(QStringLiteral("audio/preamp"), 0).toInt());
+    const QVariantList bands = settings.value(QStringLiteral("audio/bands")).toList();
+    for (int index = 0; index < bandSliders.size() && index < bands.size(); ++index) {
+        bandSliders[index]->setValue(bands[index].toInt());
+        bandValueLabels[index]->setText(QString::number(bandSliders[index]->value()));
+    }
+    presetComboBox->setCurrentIndex(settings.value(QStringLiteral("audio/preset"), 0).toInt());
+    equalizerCheckBox->setChecked(settings.value(QStringLiteral("audio/equalizerEnabled"), true).toBool());
+    applyEqualizer();
+
+    lastDirectory = settings.value(QStringLiteral("ui/lastDirectory")).toString();
+    const QByteArray geometry = settings.value(QStringLiteral("ui/geometry")).toByteArray();
+    if (!geometry.isEmpty()) {
+        window->restoreGeometry(geometry);
+    }
+}
+
+void MainWindow::Impl::saveSettings()
+{
+    settings.setValue(QStringLiteral("audio/volume"), volumeSlider->value());
+    settings.setValue(QStringLiteral("audio/preamp"), preampSlider->value());
+    settings.setValue(QStringLiteral("audio/equalizerEnabled"), equalizerCheckBox->isChecked());
+    settings.setValue(QStringLiteral("audio/preset"), presetComboBox->currentIndex());
+    QVariantList bands;
+    for (const QSlider *slider : bandSliders) {
+        bands.append(slider->value());
+    }
+    settings.setValue(QStringLiteral("audio/bands"), bands);
+    settings.setValue(QStringLiteral("ui/lastDirectory"), lastDirectory);
+    settings.setValue(QStringLiteral("ui/geometry"), window->saveGeometry());
+    settings.sync();
+}
+
+void MainWindow::Impl::openFiles()
+{
+    const QStringList files = QFileDialog::getOpenFileNames(
+        window, QStringLiteral("Ajouter des fichiers audio"), lastDirectory,
+        QStringLiteral("Fichiers audio (*.mp3 *.flac *.ogg *.opus *.wav *.m4a *.aac *.wma);;"
+                       "Tous les fichiers (*)"));
+    if (!files.isEmpty()) {
+        lastDirectory = QFileInfo(files.first()).absolutePath();
+        addFiles(files);
+    }
+}
+
+void MainWindow::Impl::addFiles(const QStringList &files)
+{
+    int added = 0;
+    for (const QString &file : files) {
+        const QFileInfo info(file);
+        if (!info.isFile()) {
+            window->statusBar()->showMessage(QStringLiteral("Fichier ignoré : %1").arg(file), 5000);
+            continue;
+        }
+        const QString path = info.absoluteFilePath();
+        addSource(QUrl::fromLocalFile(path), path, info.completeBaseName(), true);
+        ++added;
+    }
+    if (added > 0) {
+        window->statusBar()->showMessage(QStringLiteral("%1 fichier(s) ajouté(s). "
+                                                        "Double-cliquez pour écouter.").arg(added), 5000);
+    }
+}
+
+int MainWindow::Impl::addSource(const QUrl &source, const QString &location,
+                                const QString &fallbackTitle, bool probeLocalFile)
+{
+    const int existingRow = findRow(source);
+    if (existingRow >= 0) {
+        return existingRow;
+    }
+
+    PlaylistTrack track;
+    track.source = source;
+    track.filePath = location;
+    track.title = fallbackTitle;
+    const int row = model->addTrack(track);
+    if (probeLocalFile) {
+        startProbe(source, location);
+    }
+    return row;
+}
+
+void MainWindow::Impl::startProbe(const QUrl &source, const QString &filePath)
+{
+    auto *watcher = new QFutureWatcher<MediaInfo>(window);
+    probeWatchers.insert(watcher);
+    QObject::connect(watcher, &QFutureWatcher<MediaInfo>::finished, window,
+                     [this, watcher, source]() {
+                         probeWatchers.remove(watcher);
+                         if (shuttingDown) {
+                             watcher->deleteLater();
+                             return;
+                         }
+
+                         const MediaInfo info = watcher->result();
+                         const int row = findRow(source);
+                         if (row >= 0 && info.valid) {
+                             auto track = model->trackAt(row);
+                             if (track) {
+                                 if (!info.title.isEmpty()) {
+                                     track->title = info.title;
+                                 }
+                                 track->artist = info.artist;
+                                 track->album = info.album;
+                                 track->durationMs = info.durationMs;
+                                 track->sampleRate = info.sampleRate;
+                                 track->channels = info.channels;
+                                 model->updateTrack(row, *track);
+                                 if (row == currentRow) {
+                                     updateNowPlaying();
+                                     pollPosition();
+                                 }
+                             }
+                         } else if (row >= 0 && !info.error.isEmpty()) {
+                             window->statusBar()->showMessage(
+                                 QStringLiteral("Métadonnées indisponibles : %1").arg(info.error), 7000);
+                         }
+                         watcher->deleteLater();
+                     });
+    watcher->setFuture(QtConcurrent::run([filePath]() { return MediaProbe::probe(filePath); }));
+}
+
+int MainWindow::Impl::findRow(const QUrl &source) const
+{
+    for (int row = 0; row < model->count(); ++row) {
+        const auto track = model->trackAt(row);
+        if (track && track->source == source) {
+            return row;
+        }
+    }
+    return -1;
+}
+
+void MainWindow::Impl::openStream()
+{
+    bool accepted = false;
+    const QString text = QInputDialog::getText(
+        window, QStringLiteral("Ajouter un flux"),
+        QStringLiteral("URL HTTP, HTTPS, RTSP ou RTMP :"), QLineEdit::Normal,
+        QStringLiteral("https://"), &accepted).trimmed();
+    if (!accepted || text.isEmpty()) {
+        return;
+    }
+
+    const QUrl url(text);
+    const QStringList allowedSchemes = {QStringLiteral("http"), QStringLiteral("https"),
+                                        QStringLiteral("rtsp"), QStringLiteral("rtmp")};
+    if (!url.isValid() || !allowedSchemes.contains(url.scheme().toLower())) {
+        QMessageBox::warning(window, QStringLiteral("Flux invalide"),
+                             QStringLiteral("L'URL doit utiliser HTTP, HTTPS, RTSP ou RTMP."));
+        return;
+    }
+
+    QString title = url.fileName();
+    if (title.isEmpty()) {
+        title = url.host().isEmpty() ? url.toString() : url.host();
+    }
+    addSource(url, url.toString(), title, false);
+}
+
+void MainWindow::Impl::loadPlaylist()
+{
+    const QString fileName = QFileDialog::getOpenFileName(
+        window, QStringLiteral("Ouvrir une playlist"), lastDirectory,
+        QStringLiteral("Playlists M3U (*.m3u *.m3u8);;Tous les fichiers (*)"));
+    if (fileName.isEmpty()) {
+        return;
+    }
+
+    QFile file(fileName);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        QMessageBox::warning(window, QStringLiteral("Playlist illisible"), file.errorString());
+        return;
+    }
+
+    const QDir directory = QFileInfo(fileName).absoluteDir();
+    QTextStream stream(&file);
+    int added = 0;
+    while (!stream.atEnd()) {
+        const QString line = stream.readLine().trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) {
+            continue;
+        }
+
+        const QFileInfo localInfo(line);
+        const QUrl url(line);
+        if (localInfo.isAbsolute() || url.scheme().isEmpty()) {
+            const QString path = directory.absoluteFilePath(line);
+            const QFileInfo pathInfo(path);
+            if (pathInfo.isFile()) {
+                addSource(QUrl::fromLocalFile(pathInfo.absoluteFilePath()),
+                          pathInfo.absoluteFilePath(), pathInfo.completeBaseName(), true);
+                ++added;
+            }
+        } else {
+            addSource(url, url.toString(), url.fileName().isEmpty() ? url.host() : url.fileName(), false);
+            ++added;
+        }
+    }
+    lastDirectory = QFileInfo(fileName).absolutePath();
+    window->statusBar()->showMessage(QStringLiteral("%1 entrée(s) importée(s).").arg(added), 5000);
+}
+
+void MainWindow::Impl::savePlaylist() const
+{
+    if (model->count() == 0) {
+        window->statusBar()->showMessage(QStringLiteral("La playlist est vide."), 5000);
+        return;
+    }
+
+    const QString fileName = QFileDialog::getSaveFileName(
+        window, QStringLiteral("Enregistrer la playlist"), lastDirectory,
+        QStringLiteral("Playlist M3U (*.m3u);;Playlist M3U UTF-8 (*.m3u8)"));
+    if (fileName.isEmpty()) {
+        return;
+    }
+
+    QFile file(fileName);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+        QMessageBox::warning(window, QStringLiteral("Enregistrement impossible"), file.errorString());
+        return;
+    }
+
+    QTextStream stream(&file);
+    stream << "#EXTM3U\n";
+    for (int row = 0; row < model->count(); ++row) {
+        const auto track = model->trackAt(row);
+        if (!track) {
+            continue;
+        }
+        const qint64 seconds = track->durationMs > 0 ? track->durationMs / 1000 : -1;
+        const QString title = track->artist.isEmpty()
+                                  ? track->title
+                                  : QStringLiteral("%1 - %2").arg(track->artist, track->title);
+        stream << "#EXTINF:" << seconds << ',' << title << '\n';
+        if (track->source.isLocalFile()) {
+            stream << QFileInfo(track->source.toLocalFile()).absoluteFilePath() << '\n';
+        } else {
+            stream << track->source.toString(QUrl::FullyEncoded) << '\n';
+        }
+    }
+    window->statusBar()->showMessage(QStringLiteral("Playlist enregistrée : %1").arg(fileName), 5000);
+}
+
+void MainWindow::Impl::removeSelected()
+{
+    QModelIndexList rows = playlistView->selectionModel()->selectedRows();
+    std::sort(rows.begin(), rows.end(), [](const QModelIndex &left, const QModelIndex &right) {
+        return left.row() > right.row();
+    });
+    for (const QModelIndex &index : std::as_const(rows)) {
+        model->removeRow(index.row());
+    }
+}
+
+void MainWindow::Impl::playRow(int row)
+{
+    const auto track = model->trackAt(row);
+    if (!track || !engine->isValid()) {
+        return;
+    }
+
+    if (!engine->setMedia(track->source)) {
+        window->statusBar()->showMessage(QStringLiteral("Impossible d'ouvrir : %1")
+                                             .arg(track->filePath), 7000);
+        return;
+    }
+    currentRow = row;
+    playlistView->selectRow(row);
+    updateNowPlaying();
+    applyEqualizer();
+    engine->play();
+    window->statusBar()->showMessage(QStringLiteral("Ouverture de %1…").arg(track->title), 5000);
+    updateState(engine->state());
+}
+
+void MainWindow::Impl::startOrResumePlayback()
+{
+    if (!engine->isValid()) {
+        return;
+    }
+
+    switch (engine->state()) {
+    case VlcEngine::State::Playing:
+    case VlcEngine::State::Opening:
+        break;
+    case VlcEngine::State::Paused:
+        engine->setPaused(false);
+        break;
+    case VlcEngine::State::Ended:
+        if (currentRow >= 0) {
+            playRow(currentRow);
+        } else if (model->count() > 0) {
+            playRow(0);
+        }
+        break;
+    default:
+        if (engine->hasMedia()) {
+            engine->play();
+        } else if (model->count() > 0) {
+            playRow(0);
+        }
+        break;
+    }
+}
+
+void MainWindow::Impl::playNext()
+{
+    if (currentRow + 1 < model->count()) {
+        playRow(currentRow + 1);
+    } else {
+        window->statusBar()->showMessage(QStringLiteral("Fin de la playlist."), 4000);
+    }
+}
+
+void MainWindow::Impl::playPrevious()
+{
+    if (engine->timeMs() > 3000) {
+        engine->setPosition(0.0);
+        return;
+    }
+    if (currentRow > 0) {
+        playRow(currentRow - 1);
+    } else if (currentRow == 0) {
+        engine->setPosition(0.0);
+    }
+}
+
+void MainWindow::Impl::updateNowPlaying()
+{
+    const auto track = model->trackAt(currentRow);
+    if (!track) {
+        trackTitleLabel->setText(QStringLiteral("Aucun titre sélectionné"));
+        trackDetailsLabel->setText(model->count() == 0
+                                       ? QStringLiteral("Ajoutez des fichiers audio pour commencer.")
+                                       : QStringLiteral("Double-cliquez sur un titre pour écouter."));
+        window->setWindowTitle(QStringLiteral("WinAmp# %1 — MVP audio")
+                                   .arg(QApplication::applicationVersion()));
+        return;
+    }
+
+    trackTitleLabel->setText(track->title);
+    QStringList details;
+    if (!track->artist.isEmpty()) {
+        details << track->artist;
+    }
+    if (!track->album.isEmpty()) {
+        details << track->album;
+    }
+    if (track->sampleRate > 0) {
+        details << QStringLiteral("%1 Hz").arg(track->sampleRate);
+    }
+    if (track->channels == 1) {
+        details << QStringLiteral("Mono");
+    } else if (track->channels == 2) {
+        details << QStringLiteral("Stéréo");
+    } else if (track->channels > 2) {
+        details << QStringLiteral("%1 canaux").arg(track->channels);
+    }
+    trackDetailsLabel->setText(details.isEmpty() ? track->filePath : details.join(QStringLiteral("  •  ")));
+    window->setWindowTitle(QStringLiteral("%1 — WinAmp#").arg(track->title));
+}
+
+void MainWindow::Impl::updateState(VlcEngine::State state)
+{
+    const bool hasTracks = model->count() > 0;
+    const bool hasMedia = engine->hasMedia();
+    previousButton->setEnabled(engine->isValid() && currentRow > 0);
+    nextButton->setEnabled(engine->isValid() && currentRow + 1 < model->count());
+    stopButton->setEnabled(engine->isValid() && hasMedia);
+    playButton->setEnabled(engine->isValid() && (hasMedia || hasTracks)
+                           && state != VlcEngine::State::Playing
+                           && state != VlcEngine::State::Opening);
+    pauseButton->setEnabled(engine->isValid() && hasMedia
+                            && (state == VlcEngine::State::Playing
+                                || state == VlcEngine::State::Opening));
+    removeButton->setEnabled(hasTracks);
+
+    switch (state) {
+    case VlcEngine::State::Playing:
+        playButton->setText(QStringLiteral("Lecture"));
+        window->statusBar()->showMessage(QStringLiteral("Lecture en cours"));
+        break;
+    case VlcEngine::State::Paused:
+        playButton->setText(QStringLiteral("Reprendre"));
+        window->statusBar()->showMessage(QStringLiteral("Pause"));
+        break;
+    case VlcEngine::State::Opening:
+        playButton->setText(QStringLiteral("Lecture"));
+        window->statusBar()->showMessage(QStringLiteral("Ouverture du média…"));
+        break;
+    case VlcEngine::State::Stopped:
+        playButton->setText(QStringLiteral("Lecture"));
+        window->statusBar()->showMessage(QStringLiteral("Arrêté"));
+        break;
+    case VlcEngine::State::Ended:
+        playButton->setText(QStringLiteral("Relecture"));
+        window->statusBar()->showMessage(QStringLiteral("Fin du titre"));
+        break;
+    case VlcEngine::State::Error:
+        playButton->setText(QStringLiteral("Réessayer"));
+        window->statusBar()->showMessage(QStringLiteral("Erreur de lecture"), 10000);
+        break;
+    case VlcEngine::State::Idle:
+        playButton->setText(QStringLiteral("Lecture"));
+        break;
+    }
+}
+
+void MainWindow::Impl::pollPosition()
+{
+    if (!engine->hasMedia()) {
+        timeLabel->setText(QStringLiteral("00:00 / --:--"));
+        QSignalBlocker blocker(seekSlider);
+        seekSlider->setValue(0);
+        return;
+    }
+
+    qint64 duration = engine->durationMs();
+    if (duration <= 0) {
+        const auto track = model->trackAt(currentRow);
+        if (track) {
+            duration = track->durationMs;
+        }
+    }
+    const qint64 time = std::max<qint64>(0, engine->timeMs());
+    timeLabel->setText(QStringLiteral("%1 / %2").arg(elapsedTime(time), durationTime(duration)));
+
+    if (duration > 0 && !seekSlider->isSliderDown()) {
+        const int sliderValue = static_cast<int>(std::clamp<double>(
+            static_cast<double>(time) * 1000.0 / static_cast<double>(duration), 0.0, 1000.0));
+        QSignalBlocker blocker(seekSlider);
+        seekSlider->setValue(sliderValue);
+    }
+}
+
+void MainWindow::Impl::seekToSlider(int value)
+{
+    qint64 duration = engine->durationMs();
+    if (duration <= 0) {
+        const auto track = model->trackAt(currentRow);
+        if (track) {
+            duration = track->durationMs;
+        }
+    }
+    if (duration <= 0 || !engine->hasMedia()) {
+        return;
+    }
+
+    const double position = std::clamp(value / 1000.0, 0.0, 1.0);
+    engine->setPosition(position);
+    const qint64 time = static_cast<qint64>(position * static_cast<double>(duration));
+    timeLabel->setText(QStringLiteral("%1 / %2").arg(elapsedTime(time), durationTime(duration)));
+}
+
+void MainWindow::Impl::applyEqualizer()
+{
+    engine->setPreamp(preampSlider->value());
+    for (int index = 0; index < bandSliders.size(); ++index) {
+        engine->setBandGain(index, bandSliders[index]->value());
+    }
+    engine->setEqualizerEnabled(equalizerCheckBox->isChecked());
+}
+
+void MainWindow::Impl::applyPreset(int index)
+{
+    static const QVector<QVector<int>> presets = {
+        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+        {5, 4, 3, 1, -1, -1, 1, 3, 4, 4},
+        {-1, -1, 0, 2, 4, 4, 2, 0, -1, -1},
+        {4, 3, 2, 1, -1, -1, 0, 1, 2, 3},
+        {4, 3, 2, 1, -1, -1, 0, 2, 3, 4},
+        {-2, -1, 0, 2, 4, 4, 3, 1, 0, -1},
+    };
+    if (index <= 0 || index > presets.size()) {
+        return;
+    }
+
+    const QVector<int> &values = presets[index - 1];
+    for (int band = 0; band < bandSliders.size() && band < values.size(); ++band) {
+        QSignalBlocker blocker(bandSliders[band]);
+        bandSliders[band]->setValue(values[band]);
+        bandValueLabels[band]->setText(QString::number(values[band]));
+    }
+    applyEqualizer();
+}
+
+void MainWindow::Impl::markCustomPreset()
+{
+    if (presetComboBox->currentIndex() != 0) {
+        QSignalBlocker blocker(presetComboBox);
+        presetComboBox->setCurrentIndex(0);
+    }
+}
+
+MainWindow::MainWindow(QWidget *parent)
+    : QMainWindow(parent)
+    , impl(std::make_unique<Impl>(this))
+{
+}
+
+MainWindow::~MainWindow()
+{
+    impl->shutdown();
+}

@@ -1,0 +1,31 @@
+FROM docker.io/library/ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        ca-certificates \
+        ccache \
+        cmake \
+        ffmpeg \
+        gdb \
+        git \
+        libavcodec-dev \
+        libavformat-dev \
+        libavutil-dev \
+        libswresample-dev \
+        libswscale-dev \
+        libvlc-dev \
+        libvlccore-dev \
+        ninja-build \
+        pkg-config \
+        qt6-base-dev \
+        vlc-plugin-base \
+    && rm -rf /var/lib/apt/lists/*
+
+# Ubuntu 24.04 fournit déjà le compte non root « ubuntu » (UID/GID 1000).
+# Podman --userns=keep-id le réutilise pour préserver les droits sur les volumes.
+USER ubuntu
+WORKDIR /src
+
+CMD ["/bin/bash"]

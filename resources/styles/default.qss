@@ -1,0 +1,151 @@
+QMainWindow, QDialog {
+    background: #11161b;
+}
+
+QWidget {
+    color: #d7e0e7;
+    font-size: 13px;
+}
+
+QLabel#brandLabel {
+    color: #63e6be;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 2px;
+}
+
+QLabel#trackTitleLabel {
+    color: #f2f5f7;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+QLabel#timeLabel {
+    color: #63e6be;
+    font-family: monospace;
+    font-size: 14px;
+}
+
+QPushButton {
+    background: #202a32;
+    border: 1px solid #35434e;
+    border-radius: 4px;
+    padding: 7px 12px;
+}
+
+QPushButton:hover {
+    background: #2b3943;
+    border-color: #63e6be;
+}
+
+QPushButton:pressed {
+    background: #17242a;
+}
+
+QPushButton:disabled {
+    color: #65727c;
+    background: #171d22;
+    border-color: #252e35;
+}
+
+QPushButton#playButton {
+    color: #07130f;
+    background: #63e6be;
+    border-color: #63e6be;
+    font-weight: 700;
+    min-width: 82px;
+}
+
+QPushButton#playButton:hover {
+    background: #8af0d2;
+}
+
+QSlider::groove:horizontal {
+    height: 5px;
+    background: #2b3943;
+    border-radius: 2px;
+}
+
+QSlider::sub-page:horizontal {
+    background: #63e6be;
+    border-radius: 2px;
+}
+
+QSlider::handle:horizontal {
+    width: 13px;
+    margin: -5px 0;
+    border-radius: 6px;
+    background: #e9fffa;
+    border: 1px solid #63e6be;
+}
+
+QSlider::groove:vertical {
+    width: 5px;
+    background: #2b3943;
+    border-radius: 2px;
+}
+
+QSlider::add-page:vertical {
+    background: #63e6be;
+    border-radius: 2px;
+}
+
+QSlider::handle:vertical {
+    height: 12px;
+    margin: 0 -5px;
+    border-radius: 5px;
+    background: #e9fffa;
+    border: 1px solid #63e6be;
+}
+
+QTableView {
+    background: #0c1116;
+    alternate-background-color: #121a20;
+    border: 1px solid #2b3943;
+    gridline-color: #202a32;
+    selection-background-color: #214d45;
+    selection-color: #ffffff;
+}
+
+QHeaderView::section {
+    color: #9fb0bc;
+    background: #1b252d;
+    border: 0;
+    border-right: 1px solid #2b3943;
+    padding: 6px;
+}
+
+QGroupBox {
+    color: #9fb0bc;
+    border: 1px solid #2b3943;
+    border-radius: 5px;
+    margin-top: 12px;
+    padding-top: 12px;
+    font-weight: 600;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 10px;
+    padding: 0 4px;
+}
+
+QStatusBar {
+    color: #9fb0bc;
+    background: #0c1116;
+    border-top: 1px solid #2b3943;
+}
+
+QComboBox, QSpinBox {
+    background: #202a32;
+    border: 1px solid #35434e;
+    border-radius: 3px;
+    padding: 4px;
+    selection-background-color: #214d45;
+}
+
+QToolTip {
+    color: #e9fffa;
+    background: #202a32;
+    border: 1px solid #63e6be;
+}

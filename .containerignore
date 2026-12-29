@@ -1,0 +1,7 @@
+.git
+build
+build-*
+cmake-build-*
+*.user
+*.iml
+.DS_Store
