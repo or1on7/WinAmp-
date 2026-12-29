@@ -1,6 +1,6 @@
 # WinAmp#
 
-Lecteur audio multiplateforme au MVP, avec une interface compacte originale inspirée des lecteurs WinAmp. Le projet utilise **C++20**, **Qt 6**, **libVLC** pour la lecture et **FFmpeg** pour l’analyse des médias.
+Lecteur audio conçu pour **Windows, Linux et macOS**, avec une interface compacte originale inspirée des lecteurs WinAmp. Le projet utilise **C++20**, **Qt 6**, **libVLC** pour la lecture et **FFmpeg** pour l’analyse des médias. Le MVP est actuellement compilé et testé sous **Linux/Podman** ; les builds natifs Windows et macOS restent à finaliser.
 
 > WinAmp# est un projet indépendant, non affilié à WinAmp. Son thème et son icône sont originaux.
 
@@ -21,6 +21,20 @@ Lecteur audio multiplateforme au MVP, avec une interface compacte originale insp
 - Thème sombre original, icône SVG et raccourcis clavier.
 
 Limites assumées du MVP : pas de vidéo, de visualiseur FFT, de moteur de skins externes, de lecture sans transition ou de packages installateurs finalisés. La lecture YouTube nécessite yt-dlp, Deno et un cookie de session valide ; elle peut échouer si la session expire ou si YouTube bloque la requête. Aucun CAPTCHA ni mécanisme de contournement anti-robot n’est implémenté.
+
+## Statut multiplateforme
+
+| Plateforme | État actuel | Prochaine étape |
+|---|---|---|
+| Linux x86_64 | Build Podman et tests d’intégration validés | Packaging natif, Wayland et CI |
+| Windows | Cœur Qt/CMake/libVLC réutilisable, build natif non validé | Toolchain, dépendances, tests et installateur |
+| macOS | Cœur Qt/CMake/libVLC réutilisable, build natif non validé | Bundle, signature, tests et DMG |
+
+Podman sous Windows/macOS produit uniquement un binaire Linux. Les versions natives devront être compilées sur leurs systèmes respectifs. Les chemins `/src`, le lanceur X11/PulseAudio et les assets yt-dlp/Deno Linux x86_64 sont des éléments propres au conteneur, à isoler du cœur portable.
+
+Un workflow starter (`.github/workflows/cmake-multi-platform.yml`) existe pour Ubuntu et Windows, mais il n’installe pas les dépendances Qt/libVLC/FFmpeg et ne contient pas de job macOS. Il ne constitue donc pas encore une validation multiplateforme complète.
+
+La conception détaillée, les abstractions de plateforme et la feuille de route sont dans [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Prérequis
 
@@ -130,7 +144,7 @@ Si le son ou l’affichage est refusé par la configuration de la machine, lance
 
 ## Build natif
 
-Avec Qt 6, CMake, Ninja, pkg-config, libVLC et les développeurs FFmpeg installés :
+Avec Qt 6, CMake, Ninja, pkg-config, libVLC et les développeurs FFmpeg installés, sous Linux. Pour Windows et macOS, des modules CMake natifs restent à ajouter selon [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) ; la procédure `pkg-config` ci-dessous ne constitue pas encore une toolchain native pour ces systèmes :
 
 ```bash
 cmake --preset release
@@ -198,4 +212,4 @@ git add .
 git commit -m "Description du changement"
 ```
 
-Voir `docs/ARCHITECTURE.md` pour le fonctionnement interne et `THIRD_PARTY_NOTICES.md` pour les dépendances.
+Voir [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) pour la conception multiplateforme et l’architecture interne, et `THIRD_PARTY_NOTICES.md` pour les dépendances.
