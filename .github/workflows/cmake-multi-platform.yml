@@ -154,6 +154,7 @@ jobs:
           build/Testing/Temporary/LastTestsFailed.log
           build/runtime-dependencies.txt
           build/vlc-engine-direct.log
+          build/clearMedia-steps.log
         if-no-files-found: ignore
         retention-days: 3
 
@@ -170,5 +171,5 @@ jobs:
     - name: Publish CTest annotations
       if: failure()
       run: |
-        report="$(awk 'BEGIN { ORS="%0A" } { gsub(/%/, "%25"); gsub(/\r/, "%0D"); print }' build/vlc-engine-direct.log build/Testing/Temporary/LastTest.log build/runtime-dependencies.txt | tail -160)"
+        report="$(awk 'BEGIN { ORS="%0A" } { gsub(/%/, "%25"); gsub(/\r/, "%0D"); print }' build/clearMedia-steps.log build/vlc-engine-direct.log build/Testing/Temporary/LastTest.log build/runtime-dependencies.txt | tail -160)"
         printf '::error title=CTest report::%s\n' "$report"
