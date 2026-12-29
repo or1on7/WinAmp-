@@ -18,6 +18,8 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavut
 add_library(winampsharp_core
     src/media/MediaProbe.cpp
     src/media/MediaProbe.hpp
+    src/media/YoutubeResolver.cpp
+    src/media/YoutubeResolver.hpp
     src/playback/VlcEngine.cpp
     src/playback/VlcEngine.hpp
     src/playlist/PlaylistModel.cpp
@@ -75,6 +77,10 @@ if(BUILD_TESTING)
     add_executable(vlc_engine_test tests/VlcEngineTest.cpp)
     target_link_libraries(vlc_engine_test PRIVATE winampsharp_core Qt6::Test)
     add_test(NAME vlc_engine_test COMMAND vlc_engine_test)
+
+    add_executable(youtube_resolver_test tests/YoutubeResolverTest.cpp)
+    target_link_libraries(youtube_resolver_test PRIVATE winampsharp_core Qt6::Test)
+    add_test(NAME youtube_resolver_test COMMAND youtube_resolver_test)
 endif()
 
 install(TARGETS winampsharp RUNTIME DESTINATION bin)

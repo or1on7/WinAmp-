@@ -12,13 +12,15 @@ Lecteur audio multiplateforme au MVP, avec une interface compacte originale insp
 - Playlist avec ajout, suppression, double-clic pour lire et dédoublonnage des sources.
 - Import et export M3U/M3U8.
 - Bouton **URL** pour ajouter des flux HTTP, HTTPS, RTSP et RTMP.
+- Combo box URL éditable avec les 20 derniers liens, dédoublonnés et conservés après redémarrage.
 - Titres et artistes YouTube récupérés via le service public oEmbed, sans cookies, et affichés au-dessus de l’URL.
+- Lecture YouTube avec yt-dlp officiel et Deno : le flux est résolu à chaque lecture avec le cookie fourni par l’utilisateur, puis lu par libVLC.
 - Métadonnées titre/artiste/album, durée, fréquence et canaux analysées par FFmpeg dans des workers.
 - Égaliseur libVLC à dix bandes, préamplification et dix presets : Plat, Rock, Pop, Jazz, Classique, Voix, Headphones, Hall, Live et Techno.
-- Sauvegarde du volume, de l’égaliseur, du répertoire et de la géométrie dans `QSettings`.
+- Sauvegarde du volume, de l’égaliseur, du répertoire, de la géométrie et de l’historique URL dans `QSettings`.
 - Thème sombre original, icône SVG et raccourcis clavier.
 
-Limites assumées du MVP : pas de vidéo, de visualiseur FFT, de moteur de skins externes, de lecture sans transition ou de packages installateurs finalisés. Le script YouTube de VLC 3.0.20 ne sait plus extraire les flux des pages YouTube actuelles ; leur lecture nécessite un resolveur externe à jour et peut aussi être bloquée par les protections anti-robot de YouTube. Aucun contournement de ces protections n’est implémenté.
+Limites assumées du MVP : pas de vidéo, de visualiseur FFT, de moteur de skins externes, de lecture sans transition ou de packages installateurs finalisés. La lecture YouTube nécessite yt-dlp, Deno et un cookie de session valide ; elle peut échouer si la session expire ou si YouTube bloque la requête. Aucun CAPTCHA ni mécanisme de contournement anti-robot n’est implémenté.
 
 ## Prérequis
 
@@ -74,7 +76,7 @@ L’exécutable est produit dans `build/winampsharp`. Les fichiers de build rest
 ./scripts/podman-shell.sh
 ```
 
-Le conteneur contient le compilateur C++20, CMake, Ninja, GDB, Git, ccache, Qt 6, libVLC, les plugins VLC de base avec leur cache généré par `vlc-cache-gen`, et les bibliothèques FFmpeg. L’image utilise le compte non root `ubuntu` fourni par Ubuntu 24.04 ; `--userns=keep-id` conserve l’UID de l’utilisateur et évite de créer des fichiers appartenant à root sur l’hôte.
+Le conteneur contient le compilateur C++20, CMake, Ninja, GDB, Git, ccache, Qt 6, libVLC, les plugins VLC de base avec leur cache généré par `vlc-cache-gen`, les bibliothèques FFmpeg, ainsi que les binaires officiels yt-dlp 2026.12.12 et Deno 2.9.10 pour Linux x86_64, vérifiés par SHA-256. L’image utilise le compte non root `ubuntu` fourni par Ubuntu 24.04 ; `--userns=keep-id` conserve l’UID de l’utilisateur et évite de créer des fichiers appartenant à root sur l’hôte.
 
 ## Lancer le MVP sous Linux
 
@@ -109,6 +111,21 @@ WINAMPSHARP_ALLOW_HOST_WRITE=1 ./run.sh
 
 **Sécurité :** le mode écriture donne à l’application conteneurisée accès à tous les fichiers du dossier monté. Ne l’activer que pour un conteneur de développement de confiance.
 
+### Lecture YouTube avec une session utilisateur
+
+Pour utiliser un cookie exporté depuis ton navigateur :
+
+```bash
+chmod 600 /chemin/vers/cookies.txt
+WINAMPSHARP_YOUTUBE_COOKIES=/chemin/vers/cookies.txt ./run.sh
+```
+
+Si le fichier s’appelle `build/youtube-cookies.txt` ou `youtube-cookies.txt` à la racine du projet, il est détecté automatiquement et un simple `./run.sh` suffit. La variable `WINAMPSHARP_YOUTUBE_COOKIES` reste nécessaire pour tout autre emplacement.
+
+Le fichier original n’est pas modifié. `run.sh` en crée une copie temporaire avec des permissions `600` dans le répertoire d’exécution du conteneur, nécessaire car yt-dlp réécrit les cookies à la fermeture. Cette copie est supprimée à la fin de la session et n’est jamais incluse dans l’image. Le fichier original doit rester personnel et ne jamais être commité ; les noms de fichiers de cookies courants sont exclus par `.gitignore`. L’URL YouTube d’origine est conservée dans la playlist et dans les exports M3U, tandis qu’un nouveau flux temporaire est résolu à chaque lecture.
+
+Sans cookie configuré, les URL directes fonctionnent toujours, mais la résolution YouTube affiche une demande de configuration. Une session expirée ou un blocage YouTube peut également empêcher la lecture ; l’application ne tente pas de contourner ces protections.
+
 Si le son ou l’affichage est refusé par la configuration de la machine, lancer le binaire dans un environnement natif contenant les mêmes dépendances est préférable. Le conteneur de build ne cherche pas à virtualiser une session desktop complète.
 
 ## Build natif
@@ -140,7 +157,9 @@ libswresample-dev libswscale-dev
 - **Ctrl+S** : exporter la playlist M3U.
 - **Ctrl+Q** : quitter.
 
-Le bouton **URL**, placé après **Retirer**, et le menu **Fichier → Ajouter un flux…** acceptent les URL HTTP, HTTPS, RTSP et RTMP. Pour YouTube, le titre officiel et l’artiste sont récupérés via oEmbed puis affichés dans **Lecture en cours**, au-dessus de l’URL. La lecture de la page dépend toujours des limitations documentées ci-dessus.
+Le bouton **URL**, placé après **Retirer**, et le menu **Fichier → Ajouter un flux…** acceptent les URL HTTP, HTTPS, RTSP et RTMP. Le bouton ouvre une combo box éditable contenant les 20 derniers liens, du plus récent au plus ancien. Sous Podman, `WINAMPSHARP_SETTINGS_DIR=/src/build` place les paramètres dans le `build/` de l’hôte : l’historique est donc proposé au prochain démarrage. Ce répertoire est ignoré par Git et peut contenir des URL privées.
+
+Pour YouTube, le titre officiel et l’artiste sont récupérés via oEmbed puis affichés dans **Lecture en cours**, au-dessus de l’URL. Avec `WINAMPSHARP_YOUTUBE_COOKIES` ou la détection automatique du fichier de cookies, yt-dlp et Deno résolvent le flux audio avant sa lecture par libVLC.
 
 ## Tests
 
@@ -148,6 +167,7 @@ Le bouton **URL**, placé après **Retirer**, et le menu **Fichier → Ajouter u
 - `TimeFormatTest` : formats `mm:ss`, `h:mm:ss` et durées inconnues.
 - `MediaProbeTest` : analyse d’un WAV PCM généré pendant le test et rejet d’un fichier invalide.
 - `VlcEngineTest` : initialisation libVLC, état initial, fréquences et bornage de l’égaliseur.
+- `YoutubeResolverTest` : analyse de la réponse yt-dlp, chemins avec espaces, erreurs et validation des hôtes YouTube.
 
 Les tests de lecture sonore réelle et d’affichage restent à effectuer sur une session desktop, car un conteneur de build n’a pas accès par défaut aux périphériques multimédias.
 
@@ -158,7 +178,7 @@ container/Containerfile       Environnement de build reproductible
 scripts/                     Build, tests, shell et lancement Podman
 src/app/                     Fenêtre principale Qt
 src/playback/                Encapsulation libVLC et égaliseur
-src/media/                   Analyse FFmpeg asynchrone côté UI
+src/media/                   Analyse FFmpeg et résolution YouTube asynchrones
 src/playlist/                Modèle de playlist Qt
 src/util/                    Formatage des durées
 resources/                   Thème QSS et icône SVG originaux

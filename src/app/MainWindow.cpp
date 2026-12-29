@@ -1,6 +1,7 @@
 #include "app/MainWindow.hpp"
 
 #include "media/MediaProbe.hpp"
+#include "media/YoutubeResolver.hpp"
 #include "playback/VlcEngine.hpp"
 #include "playlist/PlaylistModel.hpp"
 #include "util/TimeFormat.hpp"
@@ -79,6 +80,8 @@ bool isYouTubeHost(const QString &host)
            || host == QStringLiteral("youtu.be");
 }
 
+constexpr qsizetype MaxUrlHistory = 20;
+
 } // namespace
 
 class MainWindow::Impl
@@ -93,6 +96,22 @@ public:
         hostWritable = qgetenv("WINAMPSHARP_ALLOW_HOST_WRITE") == "1";
         if (!hostDirectory.isEmpty() && !QDir(hostDirectory).exists()) {
             hostDirectory.clear();
+        }
+
+        youtubeCookieFile = QString::fromLocal8Bit(qgetenv("WINAMPSHARP_YOUTUBE_COOKIES"));
+        if (youtubeCookieFile.isEmpty()) {
+            const QStringList candidates = {QStringLiteral("/src/build/youtube-cookies.txt"),
+                                            QStringLiteral("/src/youtube-cookies.txt")};
+            for (const QString &candidate : candidates) {
+                if (QFileInfo::exists(candidate)) {
+                    youtubeCookieFile = candidate;
+                    break;
+                }
+            }
+        }
+        youtubeBinary = QString::fromLocal8Bit(qgetenv("WINAMPSHARP_YTDLP_BINARY"));
+        if (youtubeBinary.isEmpty()) {
+            youtubeBinary = QStringLiteral("yt-dlp");
         }
 
         buildUi();
@@ -117,6 +136,13 @@ public:
             delete watcher;
         }
         probeWatchers.clear();
+
+        for (QFutureWatcher<YoutubeResolveResult> *watcher : std::as_const(youtubeWatchers)) {
+            QObject::disconnect(watcher, nullptr, window, nullptr);
+            delete watcher;
+        }
+        youtubeWatchers.clear();
+        pendingYoutubeSource.clear();
 
         for (QNetworkReply *reply : std::as_const(metadataReplies)) {
             QObject::disconnect(reply, nullptr, window, nullptr);
@@ -156,8 +182,13 @@ public:
     QVector<QSlider *> bandSliders;
     QVector<QLabel *> bandValueLabels;
     QSet<QFutureWatcher<MediaInfo> *> probeWatchers;
+    QSet<QFutureWatcher<YoutubeResolveResult> *> youtubeWatchers;
+    QUrl pendingYoutubeSource;
+    QString youtubeCookieFile;
+    QString youtubeBinary;
     QTimer positionTimer;
     QString lastDirectory;
+    QStringList urlHistory;
     QString hostDirectory;
     bool hostWritable = false;
     int currentRow = -1;
@@ -170,6 +201,7 @@ public:
     QString dialogDirectory(bool forSave) const;
     void openFiles();
     void openStream();
+    void rememberUrl(const QString &url);
     void loadPlaylist();
     void savePlaylist() const;
     void addFiles(const QStringList &files);
@@ -180,6 +212,8 @@ public:
     int findRow(const QUrl &source) const;
     void removeSelected();
     void playRow(int row);
+    void startYoutubeResolve(const QUrl &source);
+    void playResolvedSource(int row, const QUrl &playbackSource);
     void startOrResumePlayback();
     void playNext();
     void playPrevious();
@@ -439,6 +473,7 @@ void MainWindow::Impl::buildUi()
 void MainWindow::Impl::connectSignals()
 {
     qRegisterMetaType<VlcEngine::State>("VlcEngine::State");
+    qRegisterMetaType<YoutubeResolveResult>("YoutubeResolveResult");
 
     QObject::connect(playButton, &QPushButton::clicked, window,
                      [this]() { startOrResumePlayback(); });
@@ -530,6 +565,10 @@ void MainWindow::Impl::restoreSettings()
     applyEqualizer();
 
     lastDirectory = settings.value(QStringLiteral("ui/lastDirectory")).toString();
+    urlHistory = settings.value(QStringLiteral("history/urls")).toStringList();
+    while (urlHistory.size() > MaxUrlHistory) {
+        urlHistory.removeLast();
+    }
     const QByteArray geometry = settings.value(QStringLiteral("ui/geometry")).toByteArray();
     if (!geometry.isEmpty()) {
         window->restoreGeometry(geometry);
@@ -548,6 +587,7 @@ void MainWindow::Impl::saveSettings()
     }
     settings.setValue(QStringLiteral("audio/bands"), bands);
     settings.setValue(QStringLiteral("ui/lastDirectory"), lastDirectory);
+    settings.setValue(QStringLiteral("history/urls"), urlHistory);
     settings.setValue(QStringLiteral("ui/geometry"), window->saveGeometry());
     settings.sync();
 }
@@ -751,23 +791,39 @@ int MainWindow::Impl::findRow(const QUrl &source) const
 
 void MainWindow::Impl::openStream()
 {
-    bool accepted = false;
-    const QString text = QInputDialog::getText(
-        window, QStringLiteral("Ajouter une piste par URL"),
-        QStringLiteral("URL de la piste audio (HTTP, HTTPS, RTSP ou RTMP) :"),
-        QLineEdit::Normal, QStringLiteral("https://"), &accepted).trimmed();
-    if (!accepted || text.isEmpty()) {
+    QInputDialog dialog(window);
+    dialog.setWindowTitle(QStringLiteral("Ajouter une piste par URL"));
+    dialog.setLabelText(QStringLiteral("URL de la piste audio (HTTP, HTTPS, RTSP ou RTMP) :"));
+    QStringList items = urlHistory;
+    if (items.isEmpty()) {
+        items.append(QStringLiteral("https://"));
+    }
+    dialog.setInputMode(QInputDialog::TextInput);
+    dialog.setComboBoxItems(items);
+    dialog.setComboBoxEditable(true);
+    dialog.setTextValue(items.first());
+    dialog.setOkButtonText(QStringLiteral("Ajouter"));
+    dialog.setCancelButtonText(QStringLiteral("Annuler"));
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    const QString text = dialog.textValue().trimmed();
+    if (text.isEmpty()) {
         return;
     }
 
     const QUrl url(text);
     const QStringList allowedSchemes = {QStringLiteral("http"), QStringLiteral("https"),
                                         QStringLiteral("rtsp"), QStringLiteral("rtmp")};
-    if (!url.isValid() || !allowedSchemes.contains(url.scheme().toLower())) {
+    if (!url.isValid() || !allowedSchemes.contains(url.scheme().toLower()) || url.host().isEmpty()) {
         QMessageBox::warning(window, QStringLiteral("Flux invalide"),
                              QStringLiteral("L'URL doit utiliser HTTP, HTTPS, RTSP ou RTMP."));
         return;
     }
+
+    const QString normalizedUrl = url.toString();
+    rememberUrl(normalizedUrl);
 
     const QString host = url.host().toLower();
     const QUrlQuery query(url);
@@ -783,7 +839,23 @@ void MainWindow::Impl::openStream()
     if (title.isEmpty() || title == QStringLiteral("watch") || title == QStringLiteral("YouTube — ")) {
         title = host.isEmpty() ? url.toString() : host;
     }
-    addSource(url, url.toString(), title, false);
+    addSource(url, normalizedUrl, title, false);
+}
+
+void MainWindow::Impl::rememberUrl(const QString &url)
+{
+    const QString normalized = url.trimmed();
+    if (normalized.isEmpty()) {
+        return;
+    }
+
+    urlHistory.removeAll(normalized);
+    urlHistory.prepend(normalized);
+    while (urlHistory.size() > MaxUrlHistory) {
+        urlHistory.removeLast();
+    }
+    settings.setValue(QStringLiteral("history/urls"), urlHistory);
+    settings.sync();
 }
 
 void MainWindow::Impl::loadPlaylist()
@@ -890,7 +962,88 @@ void MainWindow::Impl::playRow(int row)
         return;
     }
 
-    if (!engine->setMedia(track->source)) {
+    if (YoutubeResolver::isYouTubeUrl(track->source)) {
+        if (pendingYoutubeSource == track->source) {
+            return;
+        }
+        pendingYoutubeSource = track->source;
+        startYoutubeResolve(track->source);
+        return;
+    }
+
+    pendingYoutubeSource.clear();
+    playResolvedSource(row, track->source);
+}
+
+void MainWindow::Impl::startYoutubeResolve(const QUrl &source)
+{
+    if (youtubeCookieFile.isEmpty()) {
+        pendingYoutubeSource.clear();
+        window->statusBar()->showMessage(
+            QStringLiteral("Configurez WINAMPSHARP_YOUTUBE_COOKIES pour lire YouTube."), 10000);
+        return;
+    }
+
+    window->statusBar()->showMessage(QStringLiteral("Résolution de la piste YouTube…"));
+    auto *watcher = new QFutureWatcher<YoutubeResolveResult>(window);
+    youtubeWatchers.insert(watcher);
+    QObject::connect(watcher, &QFutureWatcher<YoutubeResolveResult>::finished, window,
+                     [this, watcher, source]() {
+                         youtubeWatchers.remove(watcher);
+                         const YoutubeResolveResult result = watcher->result();
+                         watcher->deleteLater();
+                         if (shuttingDown) {
+                             return;
+                         }
+
+                         const int row = findRow(source);
+                         if (result.success && row >= 0) {
+                             auto track = model->trackAt(row);
+                             if (track) {
+                                 if (!result.title.isEmpty()) {
+                                     track->title = result.title;
+                                 }
+                                 if (!result.artist.isEmpty()) {
+                                     track->artist = result.artist;
+                                 }
+                                 if (result.durationMs > 0) {
+                                     track->durationMs = result.durationMs;
+                                 }
+                                 model->updateTrack(row, *track);
+                                 if (row == currentRow) {
+                                     updateNowPlaying();
+                                 }
+                             }
+                         }
+
+                         if (pendingYoutubeSource != source) {
+                             return;
+                         }
+                         pendingYoutubeSource.clear();
+                         if (!result.success) {
+                             window->statusBar()->showMessage(result.error, 10000);
+                             return;
+                         }
+                         if (row >= 0) {
+                             playResolvedSource(row, result.streamUrl);
+                         }
+                     });
+
+    const QString cookieFile = youtubeCookieFile;
+    const QString binaryFile = youtubeBinary;
+    watcher->setFuture(QtConcurrent::run([source, cookieFile, binaryFile]() {
+        return YoutubeResolver::resolve(source, cookieFile, binaryFile);
+    }));
+}
+
+void MainWindow::Impl::playResolvedSource(int row, const QUrl &playbackSource)
+{
+    const auto track = model->trackAt(row);
+    if (!track || !engine->isValid()) {
+        return;
+    }
+
+    if (!engine->setMedia(playbackSource)) {
         window->statusBar()->showMessage(QStringLiteral("Impossible d'ouvrir : %1")
                                              .arg(track->filePath), 7000);
         return;

@@ -30,6 +30,7 @@ RUN=(
     --env XDG_RUNTIME_DIR=/run/user/1000
     --env XAUTHORITY=/tmp/winampsharp-xauthority
     --env PULSE_SERVER=unix:/run/pulse/native
+    --env WINAMPSHARP_SETTINGS_DIR=/src/build
     --volume "${ROOT}:/src"
     --volume "${RUNTIME_HOST}:/run/user/1000"
     --volume /tmp/.X11-unix:/tmp/.X11-unix
@@ -56,6 +57,28 @@ fi
 RUN+=(--volume "${HOST_DIRECTORY}:${HOST_DIRECTORY}:${HOST_MODE}"
       --env WINAMPSHARP_HOST_DIRECTORY="${HOST_DIRECTORY}"
       --env WINAMPSHARP_ALLOW_HOST_WRITE="${HOST_WRITE}")
+
+YOUTUBE_COOKIE_INPUT="${WINAMPSHARP_YOUTUBE_COOKIES:-}"
+if [[ -z "${YOUTUBE_COOKIE_INPUT}" && -f "${ROOT}/build/youtube-cookies.txt" ]]; then
+    YOUTUBE_COOKIE_INPUT="${ROOT}/build/youtube-cookies.txt"
+fi
+if [[ -z "${YOUTUBE_COOKIE_INPUT}" && -f "${ROOT}/youtube-cookies.txt" ]]; then
+    YOUTUBE_COOKIE_INPUT="${ROOT}/youtube-cookies.txt"
+fi
+
+if [[ -n "${YOUTUBE_COOKIE_INPUT}" ]]; then
+    if [[ ! -f "${YOUTUBE_COOKIE_INPUT}" ]]; then
+        echo "Erreur : le fichier de cookies YouTube est introuvable." >&2
+        exit 1
+    fi
+    YOUTUBE_COOKIE_FILE="$(realpath "${YOUTUBE_COOKIE_INPUT}")"
+    install -m 600 "${YOUTUBE_COOKIE_FILE}" "${RUNTIME_HOST}/youtube-cookies.txt"
+    RUN+=(--env WINAMPSHARP_YOUTUBE_COOKIES=/run/user/1000/youtube-cookies.txt)
+fi
+
+if [[ -n "${WINAMPSHARP_YTDLP_BINARY:-}" ]]; then
+    RUN+=(--env WINAMPSHARP_YTDLP_BINARY="${WINAMPSHARP_YTDLP_BINARY}")
+fi
 
 if [[ -n "${XAUTHORITY:-}" && -f "${XAUTHORITY}" ]]; then
     RUN+=(--volume "${XAUTHORITY}:/tmp/winampsharp-xauthority:ro")

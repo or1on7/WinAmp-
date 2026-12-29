@@ -37,6 +37,12 @@ L’ajout d’un fichier crée immédiatement une ligne avec le nom de fichier c
 
 FFmpeg ouvre le conteneur, lit les informations de flux et sélectionne le meilleur flux audio. Aucun décodage complet n’est effectué. Au retour du worker, la ligne est retrouvée par son `QUrl`, ce qui évite de mettre à jour une mauvaise ligne si la playlist a été modifiée pendant l’analyse.
 
+## Résolution YouTube
+
+Lors du double-clic sur une URL YouTube, `MainWindow` lance `YoutubeResolver` dans un worker `QtConcurrent` au lieu d’ouvrir directement la page avec libVLC. Le worker exécute le binaire officiel yt-dlp avec Deno, le fichier de cookies fourni par `WINAMPSHARP_YOUTUBE_COOKIES`, un délai maximal et sans cache disque.
+
+La réponse JSON fournit le flux audio temporaire, le titre, l’artiste et la durée. Seule l’URL de la page YouTube est conservée dans `PlaylistTrack` et dans les exports M3U ; le flux signé n’est utilisé que pour l’appel `libvlc_media_player_set_media`. Une nouvelle résolution est effectuée à chaque lecture pour éviter les flux expirés. Les réponses arrivant après un changement de piste sont ignorées et les erreurs ne reprennent ni les cookies ni les URL signées.
+
 ## Playlist
 
 `PlaylistModel` est un `QAbstractTableModel` en lecture seule avec trois colonnes : titre, artiste et durée. Les sources sont dédoublonnées par URL dans le contrôleur UI. Les suppressions sont effectuées de bas en haut pour préserver les index. Si le titre courant est supprimé, la lecture est arrêtée.

@@ -1,8 +1,10 @@
 #include "app/MainWindow.hpp"
 
 #include <QApplication>
+#include <QDir>
 #include <QFile>
 #include <QIcon>
+#include <QSettings>
 #include <QString>
 #include <QTextStream>
 
@@ -13,6 +15,14 @@ int main(int argc, char *argv[])
     QApplication::setApplicationDisplayName(QStringLiteral("WinAmp#"));
     QApplication::setApplicationVersion(QStringLiteral(APP_VERSION));
     QApplication::setOrganizationName(QStringLiteral("WinAmpSharp"));
+
+    const QString settingsDirectory = QString::fromLocal8Bit(qgetenv("WINAMPSHARP_SETTINGS_DIR"));
+    if (!settingsDirectory.isEmpty()) {
+        QDir().mkpath(settingsDirectory);
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDirectory);
+    }
+
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/winampsharp.svg")));
     QApplication::setStyle(QStringLiteral("Fusion"));
 
