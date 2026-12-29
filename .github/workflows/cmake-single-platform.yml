@@ -46,3 +46,13 @@ jobs:
           build/Testing/Temporary/LastTestsFailed.log
         if-no-files-found: ignore
         retention-days: 3
+
+    - name: Publish CTest failure summary
+      if: failure()
+      run: |
+        {
+          echo '## CTest failure report'
+          echo '```text'
+          cat build/Testing/Temporary/LastTest.log
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
