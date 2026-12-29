@@ -140,3 +140,9 @@ jobs:
           cat build/Testing/Temporary/LastTest.log
           echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Publish CTest annotations
+      if: failure()
+      run: |
+        report="$(awk 'BEGIN { ORS="%0A" } { gsub(/%/, "%25"); gsub(/\r/, "%0D"); print }' build/Testing/Temporary/LastTest.log | tail -80)"
+        printf '::error title=CTest report::%s\n' "$report"
