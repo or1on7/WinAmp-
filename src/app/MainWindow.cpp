@@ -75,6 +75,12 @@ public:
         , engine(std::make_unique<VlcEngine>())
         , model(std::make_unique<PlaylistModel>())
     {
+        hostDirectory = QString::fromLocal8Bit(qgetenv("WINAMPSHARP_HOST_DIRECTORY"));
+        hostWritable = qgetenv("WINAMPSHARP_ALLOW_HOST_WRITE") == "1";
+        if (!hostDirectory.isEmpty() && !QDir(hostDirectory).exists()) {
+            hostDirectory.clear();
+        }
+
         buildUi();
         connectSignals();
         restoreSettings();
@@ -128,6 +134,8 @@ public:
     QSet<QFutureWatcher<MediaInfo> *> probeWatchers;
     QTimer positionTimer;
     QString lastDirectory;
+    QString hostDirectory;
+    bool hostWritable = false;
     int currentRow = -1;
     bool shuttingDown = false;
 
@@ -135,6 +143,7 @@ public:
     void connectSignals();
     void restoreSettings();
     void saveSettings();
+    QString dialogDirectory(bool forSave) const;
     void openFiles();
     void openStream();
     void loadPlaylist();
@@ -493,10 +502,30 @@ void MainWindow::Impl::saveSettings()
     settings.sync();
 }
 
+QString MainWindow::Impl::dialogDirectory(bool forSave) const
+{
+    if (forSave && !hostDirectory.isEmpty() && !hostWritable) {
+        const QString cleanDirectory = QDir::cleanPath(lastDirectory);
+        if (cleanDirectory == QStringLiteral("/src")
+            || cleanDirectory.startsWith(QStringLiteral("/src/"))) {
+            return cleanDirectory;
+        }
+        return QStringLiteral("/src");
+    }
+
+    if (!lastDirectory.isEmpty() && QDir(lastDirectory).exists()) {
+        return lastDirectory;
+    }
+    if (!hostDirectory.isEmpty()) {
+        return hostDirectory;
+    }
+    return QDir::homePath();
+}
+
 void MainWindow::Impl::openFiles()
 {
     const QStringList files = QFileDialog::getOpenFileNames(
-        window, QStringLiteral("Ajouter des fichiers audio"), lastDirectory,
+        window, QStringLiteral("Ajouter des fichiers audio"), dialogDirectory(false),
         QStringLiteral("Fichiers audio (*.mp3 *.flac *.ogg *.opus *.wav *.m4a *.aac *.wma);;"
                        "Tous les fichiers (*)"));
     if (!files.isEmpty()) {
@@ -624,7 +653,7 @@ void MainWindow::Impl::openStream()
 void MainWindow::Impl::loadPlaylist()
 {
     const QString fileName = QFileDialog::getOpenFileName(
-        window, QStringLiteral("Ouvrir une playlist"), lastDirectory,
+        window, QStringLiteral("Ouvrir une playlist"), dialogDirectory(false),
         QStringLiteral("Playlists M3U (*.m3u *.m3u8);;Tous les fichiers (*)"));
     if (fileName.isEmpty()) {
         return;
@@ -672,7 +701,7 @@ void MainWindow::Impl::savePlaylist() const
     }
 
     const QString fileName = QFileDialog::getSaveFileName(
-        window, QStringLiteral("Enregistrer la playlist"), lastDirectory,
+        window, QStringLiteral("Enregistrer la playlist"), dialogDirectory(true),
         QStringLiteral("Playlist M3U (*.m3u);;Playlist M3U UTF-8 (*.m3u8)"));
     if (fileName.isEmpty()) {
         return;

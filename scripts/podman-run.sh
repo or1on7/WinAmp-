@@ -36,6 +36,27 @@ RUN=(
     --workdir /src
 )
 
+HOST_DIRECTORY_INPUT="${WINAMPSHARP_HOST_DIRECTORY:-${HOME}}"
+if [[ ! -d "${HOST_DIRECTORY_INPUT}" ]]; then
+    echo "Erreur : le dossier hôte '${HOST_DIRECTORY_INPUT}' n'existe pas." >&2
+    exit 1
+fi
+HOST_DIRECTORY="$(realpath "${HOST_DIRECTORY_INPUT}")"
+if [[ "${HOST_DIRECTORY}" == "/" || "${HOST_DIRECTORY}" == "/src" ]]; then
+    echo "Erreur : ce dossier hôte ne peut pas être monté dans le conteneur." >&2
+    exit 1
+fi
+
+HOST_WRITE=0
+HOST_MODE=ro
+if [[ "${WINAMPSHARP_ALLOW_HOST_WRITE:-0}" == "1" ]]; then
+    HOST_WRITE=1
+    HOST_MODE=rw
+fi
+RUN+=(--volume "${HOST_DIRECTORY}:${HOST_DIRECTORY}:${HOST_MODE}"
+      --env WINAMPSHARP_HOST_DIRECTORY="${HOST_DIRECTORY}"
+      --env WINAMPSHARP_ALLOW_HOST_WRITE="${HOST_WRITE}")
+
 if [[ -n "${XAUTHORITY:-}" && -f "${XAUTHORITY}" ]]; then
     RUN+=(--volume "${XAUTHORITY}:/tmp/winampsharp-xauthority:ro")
 elif [[ -f "${HOME}/.Xauthority" ]]; then

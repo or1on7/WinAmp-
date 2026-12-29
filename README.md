@@ -89,6 +89,24 @@ Après le build, depuis la racine du projet :
 
 Ce lanceur attend une session **X11 ou XWayland** (`DISPLAY`). Il transmet l’affichage, le socket PulseAudio/PipeWire-Pulse lorsqu’il est disponible et `/dev/snd`. Il utilise `--security-opt label=disable` pour les sockets graphiques ; à n’utiliser que pour ce conteneur de développement local.
 
+### Accès aux fichiers de l’hôte
+
+Par défaut, `run.sh` monte `$HOME` **au même chemin dans le conteneur et en lecture seule**. Les boutons **Ajouter** et **Ouvrir M3U** peuvent donc parcourir les fichiers de l’hôte, et les chemins restent identiques pour libVLC, FFmpeg et les playlists M3U.
+
+Pour exposer un autre dossier, par exemple un disque amovible :
+
+```bash
+WINAMPSHARP_HOST_DIRECTORY=/media/pierre/MonDisque ./run.sh
+```
+
+L’export M3U utilise `/src` (le projet sur l’hôte) lorsque le montage hôte est en lecture seule. Pour autoriser également l’écriture dans le dossier exposé :
+
+```bash
+WINAMPSHARP_ALLOW_HOST_WRITE=1 ./run.sh
+```
+
+**Sécurité :** le mode écriture donne à l’application conteneurisée accès à tous les fichiers du dossier monté. Ne l’activer que pour un conteneur de développement de confiance.
+
 Si le son ou l’affichage est refusé par la configuration de la machine, lancer le binaire dans un environnement natif contenant les mêmes dépendances est préférable. Le conteneur de build ne cherche pas à virtualiser une session desktop complète.
 
 ## Build natif
