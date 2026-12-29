@@ -12,7 +12,7 @@ Lecteur audio multiplateforme au MVP, avec une interface compacte originale insp
 - Playlist avec ajout, suppression, double-clic pour lire et dédoublonnage des sources.
 - Import et export M3U/M3U8.
 - Métadonnées titre/artiste/album, durée, fréquence et canaux analysées par FFmpeg dans des workers.
-- Égaliseur libVLC à dix bandes, préamplification et six presets.
+- Égaliseur libVLC à dix bandes, préamplification et dix presets : Plat, Rock, Pop, Jazz, Classique, Voix, Headphones, Hall, Live et Techno.
 - Sauvegarde du volume, de l’égaliseur, du répertoire et de la géométrie dans `QSettings`.
 - Thème sombre original, icône SVG et raccourcis clavier.
 
@@ -72,7 +72,7 @@ L’exécutable est produit dans `build/winampsharp`. Les fichiers de build rest
 ./scripts/podman-shell.sh
 ```
 
-Le conteneur contient le compilateur C++20, CMake, Ninja, GDB, Git, ccache, Qt 6, libVLC, les plugins VLC de base et les bibliothèques FFmpeg. L’image utilise le compte non root `ubuntu` fourni par Ubuntu 24.04 ; `--userns=keep-id` conserve l’UID de l’utilisateur et évite de créer des fichiers appartenant à root sur l’hôte.
+Le conteneur contient le compilateur C++20, CMake, Ninja, GDB, Git, ccache, Qt 6, libVLC, les plugins VLC de base avec leur cache généré par `vlc-cache-gen`, et les bibliothèques FFmpeg. L’image utilise le compte non root `ubuntu` fourni par Ubuntu 24.04 ; `--userns=keep-id` conserve l’UID de l’utilisateur et évite de créer des fichiers appartenant à root sur l’hôte.
 
 ## Lancer le MVP sous Linux
 
@@ -123,7 +123,7 @@ Sous Linux Debian/Ubuntu, les paquets principaux sont :
 
 ```text
 build-essential cmake ninja-build pkg-config qt6-base-dev
-libvlc-dev libvlccore-dev vlc-plugin-base
+libvlc-bin libvlc-dev libvlccore-dev vlc-plugin-base
 libavformat-dev libavcodec-dev libavutil-dev
 libswresample-dev libswscale-dev
 ```
@@ -132,7 +132,7 @@ libswresample-dev libswscale-dev
 
 - **Ctrl+O** : ajouter des fichiers.
 - **Double-clic** sur une ligne : lire le titre.
-- **Espace** : lecture/pause.
+- **Espace** : lecture/pause ; la reprise conserve la position atteinte dans le morceau.
 - **Del** : retirer la sélection.
 - **Ctrl+Shift+O** : importer une playlist M3U.
 - **Ctrl+S** : exporter la playlist M3U.

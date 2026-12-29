@@ -27,6 +27,7 @@
 #include <QMessageBox>
 #include <QModelIndex>
 #include <QSettings>
+#include <QShortcut>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QStatusBar>
@@ -215,12 +216,24 @@ void MainWindow::Impl::buildUi()
     previousButton = new QPushButton(QStringLiteral("Précédent"), playerGroup);
     playButton = new QPushButton(QStringLiteral("Lecture"), playerGroup);
     playButton->setObjectName(QStringLiteral("playButton"));
-    playButton->setShortcut(QKeySequence(QStringLiteral("Space")));
     playButton->setToolTip(QStringLiteral("Lire ou reprendre (Espace)"));
     pauseButton = new QPushButton(QStringLiteral("Pause"), playerGroup);
     pauseButton->setObjectName(QStringLiteral("pauseButton"));
-    pauseButton->setShortcut(QKeySequence(QStringLiteral("Space")));
     pauseButton->setToolTip(QStringLiteral("Mettre en pause (Espace)"));
+
+    auto *playPauseShortcut = new QShortcut(QKeySequence(QStringLiteral("Space")), window);
+    playPauseShortcut->setAutoRepeat(false);
+    QObject::connect(playPauseShortcut, &QShortcut::activated, window, [this]() {
+        const VlcEngine::State state = engine->state();
+        if (state == VlcEngine::State::Playing || state == VlcEngine::State::Opening
+            || state == VlcEngine::State::Paused) {
+            // togglePause ne recharge pas le média : la position est conservée.
+            engine->togglePause();
+        } else {
+            startOrResumePlayback();
+        }
+    });
+
     stopButton = new QPushButton(QStringLiteral("Stop"), playerGroup);
     nextButton = new QPushButton(QStringLiteral("Suivant"), playerGroup);
     transportLayout->addWidget(previousButton);
@@ -286,7 +299,9 @@ void MainWindow::Impl::buildUi()
     presetComboBox->addItems({QStringLiteral("Personnalisé"), QStringLiteral("Plat"),
                               QStringLiteral("Rock"), QStringLiteral("Pop"),
                               QStringLiteral("Jazz"), QStringLiteral("Classique"),
-                              QStringLiteral("Voix")});
+                              QStringLiteral("Voix"), QStringLiteral("Headphones"),
+                              QStringLiteral("Hall"), QStringLiteral("Live"),
+                              QStringLiteral("Techno")});
     equalizerOptionsLayout->addWidget(equalizerCheckBox);
     equalizerOptionsLayout->addStretch();
     equalizerOptionsLayout->addWidget(new QLabel(QStringLiteral("Preset"), equalizerGroup));
@@ -527,7 +542,8 @@ void MainWindow::Impl::openFiles()
     const QStringList files = QFileDialog::getOpenFileNames(
         window, QStringLiteral("Ajouter des fichiers audio"), dialogDirectory(false),
         QStringLiteral("Fichiers audio (*.mp3 *.flac *.ogg *.opus *.wav *.m4a *.aac *.wma);;"
-                       "Tous les fichiers (*)"));
+                       "Tous les fichiers (*)"),
+        nullptr, QFileDialog::DontUseNativeDialog);
     if (!files.isEmpty()) {
         lastDirectory = QFileInfo(files.first()).absolutePath();
         addFiles(files);
@@ -654,7 +670,8 @@ void MainWindow::Impl::loadPlaylist()
 {
     const QString fileName = QFileDialog::getOpenFileName(
         window, QStringLiteral("Ouvrir une playlist"), dialogDirectory(false),
-        QStringLiteral("Playlists M3U (*.m3u *.m3u8);;Tous les fichiers (*)"));
+        QStringLiteral("Playlists M3U (*.m3u *.m3u8);;Tous les fichiers (*)"),
+        nullptr, QFileDialog::DontUseNativeDialog);
     if (fileName.isEmpty()) {
         return;
     }
@@ -702,7 +719,8 @@ void MainWindow::Impl::savePlaylist() const
 
     const QString fileName = QFileDialog::getSaveFileName(
         window, QStringLiteral("Enregistrer la playlist"), dialogDirectory(true),
-        QStringLiteral("Playlist M3U (*.m3u);;Playlist M3U UTF-8 (*.m3u8)"));
+        QStringLiteral("Playlist M3U (*.m3u);;Playlist M3U UTF-8 (*.m3u8)"),
+        nullptr, QFileDialog::DontUseNativeDialog);
     if (fileName.isEmpty()) {
         return;
     }
@@ -963,6 +981,10 @@ void MainWindow::Impl::applyPreset(int index)
         {4, 3, 2, 1, -1, -1, 0, 1, 2, 3},
         {4, 3, 2, 1, -1, -1, 0, 2, 3, 4},
         {-2, -1, 0, 2, 4, 4, 3, 1, 0, -1},
+        {2, 1, 0, 1, 2, 1, 0, -1, -1, -2},   // Headphones
+        {3, 2, 1, 0, -2, -2, 0, 2, 3, 3},    // Hall
+        {1, 0, -1, 0, 2, 3, 4, 4, 3, 2},     // Live
+        {6, 5, 3, 0, -2, -1, 1, 3, 5, 6},    // Techno
     };
     if (index <= 0 || index > presets.size()) {
         return;

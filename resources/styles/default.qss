@@ -149,3 +149,172 @@ QToolTip {
     background: #202a32;
     border: 1px solid #63e6be;
 }
+
+/* Listes de sélection et menus : texte noir sur fond clair. */
+QComboBox, QSpinBox {
+    color: #111820;
+    background: #ffffff;
+    border: 1px solid #7b8790;
+    selection-background-color: #cfe8ff;
+    selection-color: #111820;
+}
+
+QComboBox::drop-down {
+    width: 24px;
+    background: #e9edf0;
+    border-left: 1px solid #aab4bb;
+}
+
+QComboBox QAbstractItemView {
+    color: #111820;
+    background: #ffffff;
+    border: 1px solid #7b8790;
+    selection-background-color: #cfe8ff;
+    selection-color: #111820;
+    font-size: 14px;
+    outline: 0;
+}
+
+QMenuBar {
+    color: #111820;
+    background: #f4f6f8;
+    border-bottom: 1px solid #c7cfd4;
+    font-size: 14px;
+}
+
+QMenuBar::item {
+    color: #111820;
+    background: transparent;
+    padding: 6px 10px;
+}
+
+QMenuBar::item:selected {
+    color: #111820;
+    background: #cfe8ff;
+}
+
+QMenuBar::item:disabled {
+    color: #777777;
+}
+
+QMenu {
+    color: #111820;
+    background: #ffffff;
+    border: 1px solid #8b969e;
+    font-size: 14px;
+}
+
+QMenu::item {
+    color: #111820;
+    background: transparent;
+    padding: 6px 30px 6px 24px;
+}
+
+QMenu::item:selected {
+    color: #111820;
+    background: #cfe8ff;
+}
+
+QMenu::item:disabled {
+    color: #777777;
+}
+
+QMenu::separator {
+    height: 1px;
+    background: #d5dbdf;
+    margin: 4px 8px;
+}
+
+/* Dialogues Qt : fichier, saisie et messages. */
+QFileDialog, QInputDialog, QMessageBox {
+    color: #111820;
+    background: #f4f6f8;
+    font-size: 14px;
+}
+
+QFileDialog QLabel, QFileDialog QCheckBox, QFileDialog QRadioButton,
+QInputDialog QLabel, QInputDialog QCheckBox, QInputDialog QRadioButton,
+QMessageBox QLabel, QMessageBox QCheckBox, QMessageBox QRadioButton {
+    color: #111820;
+    background: transparent;
+}
+
+QFileDialog QLineEdit, QFileDialog QSpinBox, QFileDialog QComboBox,
+QInputDialog QLineEdit, QInputDialog QSpinBox, QInputDialog QComboBox,
+QMessageBox QLineEdit, QMessageBox QTextEdit {
+    color: #111820;
+    background: #ffffff;
+    border: 1px solid #7b8790;
+    selection-background-color: #cfe8ff;
+    selection-color: #111820;
+}
+
+QFileDialog QAbstractItemView, QInputDialog QAbstractItemView,
+QMessageBox QAbstractItemView {
+    color: #111820;
+    background: #ffffff;
+    alternate-background-color: #f0f3f5;
+    border: 1px solid #aab4bb;
+    selection-background-color: #cfe8ff;
+    selection-color: #111820;
+    gridline-color: #d5dbdf;
+}
+
+QFileDialog QHeaderView::section {
+    color: #111820;
+    background: #e9edf0;
+    border: 0;
+    border-right: 1px solid #c7cfd4;
+    padding: 6px;
+}
+
+QFileDialog QPushButton, QInputDialog QPushButton, QMessageBox QPushButton {
+    color: #111820;
+    background: #e9edf0;
+    border: 1px solid #8b969e;
+    border-radius: 4px;
+    padding: 6px 14px;
+}
+
+QFileDialog QPushButton:hover, QInputDialog QPushButton:hover,
+QMessageBox QPushButton:hover {
+    color: #111820;
+    background: #d7e9f8;
+    border-color: #4c8bc4;
+}
+
+QFileDialog QPushButton:pressed, QInputDialog QPushButton:pressed,
+QMessageBox QPushButton:pressed {
+    background: #c4dcf0;
+}
+
+QFileDialog QPushButton:disabled, QInputDialog QPushButton:disabled,
+QMessageBox QPushButton:disabled {
+    color: #777777;
+    background: #eeeeee;
+    border-color: #cccccc;
+}
+
+QFileDialog QToolButton, QInputDialog QToolButton, QMessageBox QToolButton {
+    color: #111820;
+    background: #e9edf0;
+    border: 1px solid #aab4bb;
+    padding: 4px;
+}
+
+QFileDialog QToolButton:hover, QInputDialog QToolButton:hover,
+QMessageBox QToolButton:hover {
+    background: #d7e9f8;
+}
+
+QFileDialog QToolBar, QFileDialog QSplitter, QFileDialog QScrollArea {
+    color: #111820;
+    background: #f4f6f8;
+    border: 0;
+}
+
+QFileDialog QGroupBox, QInputDialog QGroupBox, QMessageBox QGroupBox {
+    color: #111820;
+    background: transparent;
+    border: 1px solid #aab4bb;
+}

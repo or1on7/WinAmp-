@@ -15,6 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libavutil-dev \
         libswresample-dev \
         libswscale-dev \
+        libvlc-bin \
         libvlc-dev \
         libvlccore-dev \
         ninja-build \
@@ -22,6 +23,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         qt6-base-dev \
         vlc-plugin-base \
     && rm -rf /var/lib/apt/lists/*
+
+RUN /usr/lib/x86_64-linux-gnu/vlc/vlc-cache-gen /usr/lib/x86_64-linux-gnu/vlc/plugins
 
 # Ubuntu 24.04 fournit déjà le compte non root « ubuntu » (UID/GID 1000).
 # Podman --userns=keep-id le réutilise pour préserver les droits sur les volumes.
