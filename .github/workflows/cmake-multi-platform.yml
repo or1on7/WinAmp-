@@ -6,29 +6,25 @@ on:
   pull_request:
     branches: [ "main" ]
 
+env:
+  BUILD_TYPE: Release
+
 jobs:
-  build:
-    runs-on: ${{ matrix.os }}
+  build-ubuntu:
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        build_type: [Release]
         include:
-          - os: ubuntu-latest
-            c_compiler: gcc
+          - c_compiler: gcc
             cpp_compiler: g++
-          - os: ubuntu-latest
-            c_compiler: clang
+          - c_compiler: clang
             cpp_compiler: clang++
-          - os: windows-latest
-            c_compiler: gcc
-            cpp_compiler: g++
 
     steps:
     - uses: actions/checkout@v7.0.1
 
-    - name: Install dependencies (Ubuntu)
-      if: runner.os == 'Linux'
+    - name: Install dependencies
       run: |
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends \
@@ -38,8 +34,30 @@ jobs:
           libswresample-dev libswscale-dev
         sudo /usr/lib/x86_64-linux-gnu/vlc/vlc-cache-gen /usr/lib/x86_64-linux-gnu/vlc/plugins
 
-    - name: Set up MSYS2 (Windows)
-      if: runner.os == 'Windows'
+    - name: Configure CMake
+      run: >
+        cmake -S . -B build -G Ninja
+        -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
+        -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
+        -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
+
+    - name: Build
+      run: cmake --build build --config ${{ env.BUILD_TYPE }}
+
+    - name: Test
+      working-directory: build
+      run: ctest --build-config ${{ env.BUILD_TYPE }} --output-on-failure
+
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+    - uses: actions/checkout@v7.0.1
+
+    - name: Set up MSYS2
       uses: msys2/setup-msys2@v2.35.0
       with:
         msystem: UCRT64
@@ -52,8 +70,7 @@ jobs:
           mingw-w64-ucrt-x86_64-ffmpeg
           pkgconf
 
-    - name: Install libVLC SDK (Windows)
-      if: runner.os == 'Windows'
+    - name: Install libVLC SDK
       shell: bash
       run: |
         set -euo pipefail
@@ -69,18 +86,15 @@ jobs:
         "${SDK_ROOT}/vlc-cache-gen.exe" "${PLUGIN_DIR_WIN}"
 
     - name: Configure CMake
-      shell: ${{ runner.os == 'Windows' && 'msys2 {0}' || 'bash' }}
       run: >
         cmake -S . -B build -G Ninja
-        -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
-        -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
-        -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+        -DCMAKE_CXX_COMPILER=g++
+        -DCMAKE_C_COMPILER=gcc
+        -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
 
     - name: Build
-      shell: ${{ runner.os == 'Windows' && 'msys2 {0}' || 'bash' }}
-      run: cmake --build build --config ${{ matrix.build_type }}
+      run: cmake --build build --config ${{ env.BUILD_TYPE }}
 
     - name: Test
-      shell: ${{ runner.os == 'Windows' && 'msys2 {0}' || 'bash' }}
       working-directory: build
-      run: ctest --build-config ${{ matrix.build_type }} --output-on-failure
+      run: ctest --build-config ${{ env.BUILD_TYPE }} --output-on-failure
