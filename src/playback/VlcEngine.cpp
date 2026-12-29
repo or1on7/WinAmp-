@@ -1,6 +1,6 @@
 #include "VlcEngine.hpp"
 
-#include <QFile>
+#include <QDir>
 #include <QMetaObject>
 #include <QMetaType>
 
@@ -151,7 +151,7 @@ bool VlcEngine::setMedia(const QUrl& source)
     libvlc_media_t* newMedia = nullptr;
 
     if (source.isLocalFile()) {
-        const QByteArray path = QFile::encodeName(source.toLocalFile());
+        const QByteArray path = QDir::toNativeSeparators(source.toLocalFile()).toUtf8();
         if (!path.isEmpty()) {
             newMedia = libvlc_media_new_path(m_instance, path.constData());
         }
