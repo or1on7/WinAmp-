@@ -26,6 +26,24 @@ bool writeFile(const QString &path, const QByteArray &content, bool executable =
     return true;
 }
 
+QString fakeProgramPath(const QTemporaryDir &directory, const QString &baseName)
+{
+#ifdef Q_OS_WIN
+    return directory.filePath(baseName + QStringLiteral(".bat"));
+#else
+    return directory.filePath(baseName + QStringLiteral(".sh"));
+#endif
+}
+
+QByteArray fakeScript(const QByteArray &output)
+{
+#ifdef Q_OS_WIN
+    return QByteArray("@echo off\r\necho ") + output + "\r\n";
+#else
+    return QByteArray("#!/bin/sh\nprintf '%s\\n' '") + output + "'\n";
+#endif
+}
+
 } // namespace
 
 class YoutubeResolverTest : public QObject
@@ -44,12 +62,11 @@ void YoutubeResolverTest::resolvesJson()
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     const QString cookie = directory.filePath(QStringLiteral("cookie session.txt"));
-    const QString program = directory.filePath(QStringLiteral("fake yt-dlp.sh"));
+    const QString program = fakeProgramPath(directory, QStringLiteral("fake yt-dlp"));
     QVERIFY(writeFile(cookie, "fake-cookie"));
     QVERIFY(writeFile(program,
-                      "#!/bin/sh\n"
-                      "printf '%s\\n' '{\"url\":\"https://example.com/audio.m4a\","
-                      "\"title\":\"Titre test\",\"uploader\":\"Artiste test\",\"duration\":12.5}'\n",
+                      fakeScript("{\"url\":\"https://example.com/audio.m4a\","
+                                 "\"title\":\"Test title\",\"uploader\":\"Test artist\",\"duration\":12.5}"),
                       true));
 
     const QUrl source(QStringLiteral("https://www.youtube.com/watch?v=abc"));
@@ -57,8 +74,8 @@ void YoutubeResolverTest::resolvesJson()
     QVERIFY2(result.success, qPrintable(result.error));
     QCOMPARE(result.originalUrl, source);
     QCOMPARE(result.streamUrl, QUrl(QStringLiteral("https://example.com/audio.m4a")));
-    QCOMPARE(result.title, QStringLiteral("Titre test"));
-    QCOMPARE(result.artist, QStringLiteral("Artiste test"));
+    QCOMPARE(result.title, QStringLiteral("Test title"));
+    QCOMPARE(result.artist, QStringLiteral("Test artist"));
     QCOMPARE(result.durationMs, static_cast<qint64>(12500));
 }
 
@@ -67,9 +84,9 @@ void YoutubeResolverTest::rejectsInvalidJson()
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     const QString cookie = directory.filePath(QStringLiteral("cookies.txt"));
-    const QString program = directory.filePath(QStringLiteral("fake-yt-dlp.sh"));
+    const QString program = fakeProgramPath(directory, QStringLiteral("fake-yt-dlp"));
     QVERIFY(writeFile(cookie, "fake-cookie"));
-    QVERIFY(writeFile(program, "#!/bin/sh\nprintf 'not-json\\n'\n", true));
+    QVERIFY(writeFile(program, fakeScript("not-json"), true));
 
     const YoutubeResolveResult result = YoutubeResolver::resolve(
         QUrl(QStringLiteral("https://youtu.be/abc")), cookie, program);
