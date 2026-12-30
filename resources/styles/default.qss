@@ -48,12 +48,19 @@ QPushButton:disabled {
     border-color: #252e35;
 }
 
+QPushButton#playButton,
+QPushButton#stopButton,
+QPushButton#previousButton,
+QPushButton#nextButton {
+    min-width: 82px;
+    max-width: 82px;
+}
+
 QPushButton#playButton {
     color: #07130f;
     background: #63e6be;
     border-color: #63e6be;
     font-weight: 700;
-    min-width: 82px;
 }
 
 QPushButton#playButton:hover {

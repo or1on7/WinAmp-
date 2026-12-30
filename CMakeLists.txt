@@ -46,6 +46,8 @@ add_executable(winampsharp
     src/main.cpp
     src/app/MainWindow.cpp
     src/app/MainWindow.hpp
+    src/app/SeekSlider.cpp
+    src/app/SeekSlider.hpp
     resources/resources.qrc
 )
 

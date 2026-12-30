@@ -69,11 +69,11 @@ MainWindow / widgets Qt
 2. La source est dédoublonnée et ajoutée au modèle.
 3. Pour un fichier local, `MediaProbe` analyse les métadonnées dans un worker.
 4. Au double-clic, `VlcEngine::setMedia` transmet le chemin ou l’URL à libVLC.
-5. La position est interrogée toutes les 250 ms sans saturer le thread UI.
+5. La position est interrogée toutes les 250 ms sans saturer le thread UI. Le widget `SeekSlider` convertit également un clic ou un glisser-déposer en position absolue dans la piste et émet `sliderMoved`, déjà connecté à `seekToSlider()`. Les clics effectués pendant `Opening` sont mémorisés jusqu’à ce que la durée soit connue, et un seek asynchrone n’est pas écrasé par le rafraîchissement périodique avant que libVLC ait atteint la position demandée.
 
 ### Pause et reprise
 
-La machine à états distingue `Idle`, `Opening`, `Playing`, `Paused`, `Stopped`, `Ended` et `Error`. La touche Espace utilise un raccourci unique et `togglePause()` :
+La machine à états distingue `Idle`, `Opening`, `Playing`, `Paused`, `Stopped`, `Ended` et `Error`. Le bouton **Play / Pause** et la touche Espace partagent la même méthode `togglePlayback()` :
 
 - pendant la lecture, elle met en pause ;
 - pendant la pause, elle appelle la reprise libVLC sans recharger le média ;
@@ -98,7 +98,7 @@ Les réponses arrivant après un changement de piste sont ignorées. Aucun CAPTC
 ### Lecteur principal
 
 - thème sombre original et icône SVG ;
-- boutons Précédent, Lecture/Reprendre, Pause, Stop et Suivant ;
+- boutons `<<`, **Play / Pause** à deux états, Stop et `>>` ;
 - progression, temps, volume et balance à terme ;
 - titre, artiste et URL de la piste dans **Lecture en cours** ;
 - raccourci Espace avec reprise à position conservée.
@@ -107,7 +107,7 @@ Les réponses arrivant après un changement de piste sont ignorées. Aucun CAPTC
 
 - ajout, suppression, double-clic pour lire ;
 - import/export M3U/M3U8 ;
-- bouton **URL** placé après **Retirer** ;
+- bouton **URL** placé après **Supprimer** ;
 - combo box éditable contenant les 20 derniers liens, du plus récent au plus ancien ;
 - dédoublonnage et validation du schéma et de l’hôte.
 

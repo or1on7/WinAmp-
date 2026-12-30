@@ -1,4 +1,5 @@
 #include "app/MainWindow.hpp"
+#include "app/SeekSlider.hpp"
 
 #include "media/MediaProbe.hpp"
 #include "media/YoutubeResolver.hpp"
@@ -12,6 +13,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -168,12 +170,11 @@ public:
     QLabel *volumeValueLabel = nullptr;
     QLabel *preampValueLabel = nullptr;
     QLabel *engineLabel = nullptr;
-    QSlider *seekSlider = nullptr;
+    SeekSlider *seekSlider = nullptr;
     QSlider *volumeSlider = nullptr;
     QSlider *preampSlider = nullptr;
     QPushButton *previousButton = nullptr;
     QPushButton *playButton = nullptr;
-    QPushButton *pauseButton = nullptr;
     QPushButton *stopButton = nullptr;
     QPushButton *nextButton = nullptr;
     QPushButton *removeButton = nullptr;
@@ -187,6 +188,9 @@ public:
     QString youtubeCookieFile;
     QString youtubeBinary;
     QTimer positionTimer;
+    QElapsedTimer seekElapsed;
+    qint64 pendingSeekMs = -1;
+    int pendingSeekValue = -1;
     QString lastDirectory;
     QStringList urlHistory;
     QString hostDirectory;
@@ -214,7 +218,7 @@ public:
     void playRow(int row);
     void startYoutubeResolve(const QUrl &source);
     void playResolvedSource(int row, const QUrl &playbackSource);
-    void startOrResumePlayback();
+    void togglePlayback();
     void playNext();
     void playPrevious();
     void updateNowPlaying();
@@ -266,7 +270,8 @@ void MainWindow::Impl::buildUi()
     timeLabel->setObjectName(QStringLiteral("timeLabel"));
     timeLabel->setAlignment(Qt::AlignCenter);
 
-    seekSlider = new QSlider(Qt::Horizontal, playerGroup);
+    seekSlider = new SeekSlider(Qt::Horizontal, playerGroup);
+    seekSlider->setObjectName(QStringLiteral("seekSlider"));
     seekSlider->setRange(0, 1000);
     seekSlider->setToolTip(QStringLiteral("Position dans le titre"));
 
@@ -277,32 +282,23 @@ void MainWindow::Impl::buildUi()
     playerLayout->addWidget(seekSlider);
 
     auto *transportLayout = new QHBoxLayout;
-    previousButton = new QPushButton(QStringLiteral("Précédent"), playerGroup);
-    playButton = new QPushButton(QStringLiteral("Lecture"), playerGroup);
+    previousButton = new QPushButton(QStringLiteral("<<"), playerGroup);
+    previousButton->setObjectName(QStringLiteral("previousButton"));
+    playButton = new QPushButton(QStringLiteral("Play"), playerGroup);
     playButton->setObjectName(QStringLiteral("playButton"));
-    playButton->setToolTip(QStringLiteral("Lire ou reprendre (Espace)"));
-    pauseButton = new QPushButton(QStringLiteral("Pause"), playerGroup);
-    pauseButton->setObjectName(QStringLiteral("pauseButton"));
-    pauseButton->setToolTip(QStringLiteral("Mettre en pause (Espace)"));
+    playButton->setToolTip(QStringLiteral("Play / Pause (Espace)"));
 
     auto *playPauseShortcut = new QShortcut(QKeySequence(QStringLiteral("Space")), window);
     playPauseShortcut->setAutoRepeat(false);
-    QObject::connect(playPauseShortcut, &QShortcut::activated, window, [this]() {
-        const VlcEngine::State state = engine->state();
-        if (state == VlcEngine::State::Playing || state == VlcEngine::State::Opening
-            || state == VlcEngine::State::Paused) {
-            // togglePause ne recharge pas le média : la position est conservée.
-            engine->togglePause();
-        } else {
-            startOrResumePlayback();
-        }
-    });
+    QObject::connect(playPauseShortcut, &QShortcut::activated, window,
+                     [this]() { togglePlayback(); });
 
     stopButton = new QPushButton(QStringLiteral("Stop"), playerGroup);
-    nextButton = new QPushButton(QStringLiteral("Suivant"), playerGroup);
+    stopButton->setObjectName(QStringLiteral("stopButton"));
+    nextButton = new QPushButton(QStringLiteral(">>"), playerGroup);
+    nextButton->setObjectName(QStringLiteral("nextButton"));
     transportLayout->addWidget(previousButton);
     transportLayout->addWidget(playButton);
-    transportLayout->addWidget(pauseButton);
     transportLayout->addWidget(stopButton);
     transportLayout->addWidget(nextButton);
     transportLayout->addStretch();
@@ -341,7 +337,7 @@ void MainWindow::Impl::buildUi()
 
     auto *playlistButtonsLayout = new QHBoxLayout;
     auto *addButton = new QPushButton(QStringLiteral("Ajouter"), playlistGroup);
-    removeButton = new QPushButton(QStringLiteral("Retirer"), playlistGroup);
+    removeButton = new QPushButton(QStringLiteral("Supprimer"), playlistGroup);
     auto *urlButton = new QPushButton(QStringLiteral("URL"), playlistGroup);
     urlButton->setObjectName(QStringLiteral("urlButton"));
     urlButton->setToolTip(QStringLiteral("Ajouter une piste audio par URL"));
@@ -442,7 +438,7 @@ void MainWindow::Impl::buildUi()
     QAction *saveAction = fileMenu->addAction(QStringLiteral("Enregistrer la playlist M3U…"));
     saveAction->setShortcut(QKeySequence::Save);
     fileMenu->addSeparator();
-    QAction *removeAction = fileMenu->addAction(QStringLiteral("Retirer la sélection"));
+    QAction *removeAction = fileMenu->addAction(QStringLiteral("Supprimer la sélection"));
     removeAction->setShortcut(QKeySequence(QStringLiteral("Del")));
     QAction *quitAction = fileMenu->addAction(QStringLiteral("Quitter"));
     quitAction->setShortcut(QKeySequence::Quit);
@@ -476,11 +472,10 @@ void MainWindow::Impl::connectSignals()
     qRegisterMetaType<YoutubeResolveResult>("YoutubeResolveResult");
 
     QObject::connect(playButton, &QPushButton::clicked, window,
-                     [this]() { startOrResumePlayback(); });
-    QObject::connect(pauseButton, &QPushButton::clicked, window, [this]() {
-        engine->setPaused(true);
-    });
+                     [this]() { togglePlayback(); });
     QObject::connect(stopButton, &QPushButton::clicked, window, [this]() {
+        pendingSeekMs = -1;
+        pendingSeekValue = -1;
         engine->stop();
         pollPosition();
     });
@@ -533,6 +528,8 @@ void MainWindow::Impl::connectSignals()
     QObject::connect(model.get(), &QAbstractItemModel::rowsRemoved, window,
                      [this](const QModelIndex &, int first, int last) {
                          if (currentRow >= first && currentRow <= last) {
+                             pendingSeekMs = -1;
+                             pendingSeekValue = -1;
                              engine->clearMedia();
                              currentRow = -1;
                              updateNowPlaying();
@@ -1043,6 +1040,8 @@ void MainWindow::Impl::playResolvedSource(int row, const QUrl &playbackSource)
         return;
     }
 
+    pendingSeekMs = -1;
+    pendingSeekValue = -1;
     if (!engine->setMedia(playbackSource)) {
         window->statusBar()->showMessage(QStringLiteral("Impossible d'ouvrir : %1")
                                              .arg(track->filePath), 7000);
@@ -1057,7 +1056,7 @@ void MainWindow::Impl::playResolvedSource(int row, const QUrl &playbackSource)
     updateState(engine->state());
 }
 
-void MainWindow::Impl::startOrResumePlayback()
+void MainWindow::Impl::togglePlayback()
 {
     if (!engine->isValid()) {
         return;
@@ -1066,6 +1065,8 @@ void MainWindow::Impl::startOrResumePlayback()
     switch (engine->state()) {
     case VlcEngine::State::Playing:
     case VlcEngine::State::Opening:
+        // Bascule Play/Pause sans recharger le média : la position est conservée.
+        engine->setPaused(true);
         break;
     case VlcEngine::State::Paused:
         engine->setPaused(false);
@@ -1152,44 +1153,36 @@ void MainWindow::Impl::updateState(VlcEngine::State state)
 {
     const bool hasTracks = model->count() > 0;
     const bool hasMedia = engine->hasMedia();
+    const bool pauseActive = state == VlcEngine::State::Playing
+                             || state == VlcEngine::State::Opening;
+
     previousButton->setEnabled(engine->isValid() && currentRow > 0);
     nextButton->setEnabled(engine->isValid() && currentRow + 1 < model->count());
     stopButton->setEnabled(engine->isValid() && hasMedia);
-    playButton->setEnabled(engine->isValid() && (hasMedia || hasTracks)
-                           && state != VlcEngine::State::Playing
-                           && state != VlcEngine::State::Opening);
-    pauseButton->setEnabled(engine->isValid() && hasMedia
-                            && (state == VlcEngine::State::Playing
-                                || state == VlcEngine::State::Opening));
+    playButton->setEnabled(engine->isValid() && (hasMedia || hasTracks));
+    playButton->setText(pauseActive ? QStringLiteral("Pause") : QStringLiteral("Play"));
     removeButton->setEnabled(hasTracks);
 
     switch (state) {
     case VlcEngine::State::Playing:
-        playButton->setText(QStringLiteral("Lecture"));
         window->statusBar()->showMessage(QStringLiteral("Lecture en cours"));
         break;
     case VlcEngine::State::Paused:
-        playButton->setText(QStringLiteral("Reprendre"));
         window->statusBar()->showMessage(QStringLiteral("Pause"));
         break;
     case VlcEngine::State::Opening:
-        playButton->setText(QStringLiteral("Lecture"));
         window->statusBar()->showMessage(QStringLiteral("Ouverture du média…"));
         break;
     case VlcEngine::State::Stopped:
-        playButton->setText(QStringLiteral("Lecture"));
         window->statusBar()->showMessage(QStringLiteral("Arrêté"));
         break;
     case VlcEngine::State::Ended:
-        playButton->setText(QStringLiteral("Relecture"));
         window->statusBar()->showMessage(QStringLiteral("Fin du titre"));
         break;
     case VlcEngine::State::Error:
-        playButton->setText(QStringLiteral("Réessayer"));
         window->statusBar()->showMessage(QStringLiteral("Erreur de lecture"), 10000);
         break;
     case VlcEngine::State::Idle:
-        playButton->setText(QStringLiteral("Lecture"));
         break;
     }
 }
@@ -1197,10 +1190,23 @@ void MainWindow::Impl::updateState(VlcEngine::State state)
 void MainWindow::Impl::pollPosition()
 {
     if (!engine->hasMedia()) {
+        pendingSeekMs = -1;
+        pendingSeekValue = -1;
         timeLabel->setText(QStringLiteral("00:00 / --:--"));
         QSignalBlocker blocker(seekSlider);
         seekSlider->setValue(0);
         return;
+    }
+
+    if (pendingSeekMs >= 0) {
+        const qint64 currentTime = engine->timeMs();
+        if (qAbs(currentTime - pendingSeekMs) <= 750 || seekElapsed.elapsed() >= 2000) {
+            pendingSeekMs = -1;
+        } else {
+            // Le seek est asynchrone : ne pas réafficher l'ancienne position
+            // avant que libVLC ait atteint la position demandée.
+            return;
+        }
     }
 
     qint64 duration = engine->durationMs();
@@ -1210,6 +1216,21 @@ void MainWindow::Impl::pollPosition()
             duration = track->durationMs;
         }
     }
+    if (pendingSeekValue >= 0) {
+        if (duration > 0) {
+            const int value = pendingSeekValue;
+            pendingSeekValue = -1;
+            seekToSlider(value);
+            return;
+        }
+        if (seekElapsed.elapsed() >= 2000) {
+            pendingSeekValue = -1;
+        } else {
+            // La durée n'est pas encore connue : conserver le clic en attente.
+            return;
+        }
+    }
+
     const qint64 time = std::max<qint64>(0, engine->timeMs());
     timeLabel->setText(QStringLiteral("%1 / %2").arg(elapsedTime(time), durationTime(duration)));
 
@@ -1230,13 +1251,22 @@ void MainWindow::Impl::seekToSlider(int value)
             duration = track->durationMs;
         }
     }
-    if (duration <= 0 || !engine->hasMedia()) {
+    if (!engine->hasMedia()) {
         return;
     }
+    if (duration <= 0) {
+        pendingSeekMs = -1;
+        pendingSeekValue = value;
+        seekElapsed.start();
+        return;
+    }
+    pendingSeekValue = -1;
 
     const double position = std::clamp(value / 1000.0, 0.0, 1.0);
-    engine->setPosition(position);
     const qint64 time = static_cast<qint64>(position * static_cast<double>(duration));
+    pendingSeekMs = time;
+    seekElapsed.start();
+    engine->setPosition(position);
     timeLabel->setText(QStringLiteral("%1 / %2").arg(elapsedTime(time), durationTime(duration)));
 }
 

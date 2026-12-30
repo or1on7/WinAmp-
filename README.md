@@ -7,8 +7,8 @@ Lecteur audio multiplateforme **Windows et Linux**, avec une interface compacte 
 ## Fonctionnalités du MVP
 
 - Lecture de fichiers locaux et de flux HTTP/HTTPS/RTSP/RTMP via libVLC.
-- Lecture, pause, stop, titre précédent/suivant et reprise en fin de liste.
-- Barre de progression, temps écoulé, durée et volume.
+- Bouton **Play / Pause** à deux états, boutons `<<` et `>>` pour changer de titre, stop et reprise en fin de liste.
+- Barre de progression cliquable et glissable pour se déplacer directement dans la piste, y compris pendant l’ouverture et les seeks asynchrones, temps écoulé, durée et volume.
 - Playlist avec ajout, suppression, double-clic pour lire et dédoublonnage des sources.
 - Import et export M3U/M3U8.
 - Bouton **URL** pour ajouter des flux HTTP, HTTPS, RTSP et RTMP.
@@ -181,7 +181,7 @@ Les scripts `packaging/linux/build-appimage.sh` et `packaging/windows/build-zip.
 - **Ctrl+S** : exporter la playlist M3U.
 - **Ctrl+Q** : quitter.
 
-Le bouton **URL**, placé après **Retirer**, et le menu **Fichier → Ajouter un flux…** acceptent les URL HTTP, HTTPS, RTSP et RTMP. Le bouton ouvre une combo box éditable contenant les 20 derniers liens, du plus récent au plus ancien. Sous Podman, `WINAMPSHARP_SETTINGS_DIR=/src/build` place les paramètres dans le `build/` de l’hôte : l’historique est donc proposé au prochain démarrage. Ce répertoire est ignoré par Git et peut contenir des URL privées.
+Le bouton **URL**, placé après **Supprimer**, et le menu **Fichier → Ajouter un flux…** acceptent les URL HTTP, HTTPS, RTSP et RTMP. Le bouton ouvre une combo box éditable contenant les 20 derniers liens, du plus récent au plus ancien. Sous Podman, `WINAMPSHARP_SETTINGS_DIR=/src/build` place les paramètres dans le `build/` de l’hôte : l’historique est donc proposé au prochain démarrage. Ce répertoire est ignoré par Git et peut contenir des URL privées.
 
 Pour YouTube, le titre officiel et l’artiste sont récupérés via oEmbed puis affichés dans **Lecture en cours**, au-dessus de l’URL. Avec `WINAMPSHARP_YOUTUBE_COOKIES` ou la détection automatique du fichier de cookies, yt-dlp et Deno résolvent le flux audio avant sa lecture par libVLC.
 
