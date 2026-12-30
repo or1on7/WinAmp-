@@ -4,7 +4,7 @@
 
 WinAmp# est un lecteur audio de bureau compact, à l’apparence originale inspirée des anciens lecteurs WinAmp. Il utilise **C++20**, **Qt 6 Widgets**, **libVLC** pour la lecture et **FFmpeg** pour l’analyse des médias.
 
-L’objectif produit reste de fournir la même expérience sur **Windows, Linux et macOS** :
+L’objectif produit est de fournir la même expérience sur **Windows et Linux**. macOS n’est pas une cible du projet :
 
 - lecture de fichiers locaux et de flux distants ;
 - playlist M3U/M3U8 et historique d’URL persistant ;
@@ -17,20 +17,21 @@ L’objectif produit reste de fournir la même expérience sur **Windows, Linux 
 
 | Plateforme | État actuel | Travail restant |
 |---|---|---|
-| Linux x86_64 | Build Podman, tests unitaires et tests d’intégration locaux/HTTP/YouTube effectués | Packaging natif, Wayland natif et CI à finaliser |
-| Windows | Architecture Qt/CMake/libVLC réutilisable, mais build natif non validé | Toolchain, dépendances, resolver, tests et installateur |
-| macOS | Architecture Qt/CMake/libVLC réutilisable, mais build natif non validé | Toolchain, bundle, resolver, signature/notarisation et tests |
+| Linux x86_64 | Builds GCC/Clang et tests CTest validés | Packaging natif et Wayland natif |
+| Windows | Build MSYS2 et tests CTest validés | Packaging natif à finaliser |
 
-**Podman sous Windows ou macOS produit un exécutable Linux, pas un exécutable natif.** Les versions Windows et macOS devront être compilées sur leurs systèmes respectifs ou sur des runners CI natifs.
+> **Périmètre du projet : Windows et Linux uniquement.** macOS n’est pas une cible et aucun build macOS n’est planifié.
+
+**Podman sous Windows produit un exécutable Linux, pas un exécutable natif.** Windows est compilé sur un runner natif.
 
 ## 2. Principes de conception multiplateforme
 
 1. **Garder le cœur indépendant du système.** La playlist, les états de lecture, le formatage et la résolution de médias ne doivent pas dépendre de chemins Windows ou Unix.
 2. **Utiliser les abstractions Qt.** `QString`, `QUrl`, `QFileInfo`, `QStandardPaths`, `QSettings`, `QProcess`, `QtConcurrent` et `QNetworkAccessManager` évitent les API système directes.
-3. **Déléguer le multimédia à libVLC.** Les sorties WASAPI, CoreAudio, PulseAudio/PipeWire et ALSA sont choisies par libVLC plutôt que par du code spécifique dans l’application.
+3. **Déléguer le multimédia à libVLC.** Les sorties WASAPI, PulseAudio/PipeWire et ALSA sont choisies par libVLC plutôt que par du code spécifique dans l’application.
 4. **Isoler les différences inévitables.** Chemins de configuration, découverte des outils, dépendances CMake et packaging doivent être regroupés dans des modules de plateforme.
 5. **Ne jamais intégrer de secrets.** Les cookies et URL signées ne sont ni copiés dans l’image, ni journalisés, ni versionnés.
-6. **Tester sur chaque système cible.** Une compilation Linux ne suffit pas à déclarer une fonctionnalité compatible Windows ou macOS.
+6. **Tester sur chaque système cible.** Une compilation Linux ne suffit pas à déclarer une fonctionnalité compatible Windows.
 
 ## 3. Architecture logique actuelle
 
@@ -122,7 +123,7 @@ L’égaliseur libVLC propose dix bandes, un préampli et dix presets : Plat, Ro
 
 `QSettings` conserve le volume, l’égaliseur, le dernier répertoire, la géométrie et l’historique URL.
 
-- **Build natif :** emplacement natif de `QSettings` sur chaque OS.
+- **Build natif :** emplacement natif de `QSettings` sur Windows et Linux.
 - **Podman Linux :** `WINAMPSHARP_SETTINGS_DIR=/src/build` sélectionne un fichier INI dans le `build/` de l’hôte, persistant entre les conteneurs et ignoré par Git.
 
 L’historique peut contenir des URL privées. Il doit être protégé comme toute donnée utilisateur et ne doit pas être publié.
@@ -137,28 +138,28 @@ L’historique peut contenir des URL privées. Il doit être protégé comme tou
 
 ## 7. Construction et dépendances par plateforme
 
-| Sujet | Linux | Windows cible | macOS cible |
-|---|---|---|---|
-| Compilation | CMake, Ninja, GCC dans Podman | CMake + MSVC ou MinGW natif | CMake + Clang/Xcode natif |
-| Qt 6 | Paquets Ubuntu | Kit Qt Windows correspondant au compilateur | Qt macOS, bundle des frameworks |
-| libVLC/FFmpeg | Paquets de développement Ubuntu | SDK et DLL avec leurs plugins | Frameworks et plugins dans le bundle |
-| Découverte des dépendances | `pkg-config` obligatoire | À remplacer par des modules CMake natifs | À remplacer par des modules CMake natifs |
-| yt-dlp/Deno | Binaires Linux x86_64 épinglés et SHA-256 | Assets Windows et architecture correspondante | Assets macOS Intel/Apple Silicon |
-| Paramètres | INI dans `build/` sous Podman, sinon natif | Emplacement utilisateur Windows | Emplacement utilisateur macOS |
-| Package cible | AppImage, Deb/RPM à finaliser | ZIP portable puis installateur Windows | `.app` et DMG signés/notariés |
-| Lancement actuel | Script X11/XWayland, PulseAudio et `/dev/snd` | Lanceur natif, sans script Linux | Lanceur natif, sans script Linux |
+| Sujet | Linux | Windows |
+|---|---|---|
+| Compilation | CMake, Ninja, GCC dans Podman | CMake, Ninja, MinGW UCRT64 via MSYS2 |
+| Qt 6 | Paquets Ubuntu | Qt 6 Base via MSYS2 |
+| libVLC/FFmpeg | Paquets de développement Ubuntu | SDK VLC 3.0.24 et FFmpeg via MSYS2 |
+| Découverte des dépendances | `FindLibVLC` et `pkg-config` | `FindLibVLC` avec `LIBVLC_ROOT` et `pkg-config` MSYS2 |
+| yt-dlp/Deno | Binaires Linux x86_64 épinglés et SHA-256 | Assets Windows à intégrer pour la lecture YouTube |
+| Paramètres | INI dans `build/` sous Podman, sinon natif | Emplacement utilisateur Windows |
+| Package cible | AppImage, Deb/RPM à finaliser | ZIP portable puis installateur Windows |
+| Lancement actuel | Script X11/XWayland, PulseAudio et `/dev/snd` | Lanceur natif MSYS2, sans script Linux |
 
 ### Découverte des dépendances
 
 Le projet utilise désormais `cmake/FindLibVLC.cmake` : `pkg-config` sous Linux et les chemins `LIBVLC_ROOT`, `sdk/include`, `sdk/lib` et `libvlc.dll` sous Windows. FFmpeg reste découvert avec `pkg-config`, fourni par les paquets Ubuntu et par MSYS2 dans la CI Windows.
 
-Pour les toolchains MSVC ou macOS sans `pkg-config`, les travaux restants sont :
+Pour les toolchains MSVC sans `pkg-config`, les travaux restants sont :
 
 - étendre `FindLibVLC` aux autres SDK et architectures ;
 - ajouter un module `FindFFmpeg` natif ou des packages config équivalents ;
 - définir les cibles importées avec includes, bibliothèques et plugins ;
 - limiter l’installation du fichier `.desktop` à Linux ;
-- ajouter les règles de bundle et d’installation propres à Windows/macOS.
+- ajouter les règles d’installation propres à Windows.
 
 ## 8. Abstractions à introduire pour finaliser le portage
 
@@ -168,7 +169,7 @@ Centraliser les chemins de configuration, de cache, de documents et de fichiers 
 
 ### `ToolLocator`
 
-Découvrir yt-dlp et Deno avec `QStandardPaths::findExecutable`, une variable d’environnement ou un dossier `tools/` distribué avec l’application. Le résolveur utilise déjà `QProcess` sans shell et ajoute le dossier de yt-dlp au début du `PATH` pour trouver Deno : cette base est réutilisable. Il restera à fournir les exécutables et sommes de contrôle propres à chaque OS/architecture.
+Découvrir yt-dlp et Deno avec `QStandardPaths::findExecutable`, une variable d’environnement ou un dossier `tools/` distribué avec l’application. Le résolveur utilise déjà `QProcess` sans shell et ajoute le dossier de yt-dlp au début du `PATH` pour trouver Deno : cette base est réutilisable. Il restera à fournir les exécutables et sommes de contrôle propres à Windows et Linux, ainsi qu’à leurs architectures.
 
 ### `PlatformPackaging`
 
@@ -198,12 +199,11 @@ Les tests YouTube réels restent **manuels et optionnels**, avec le cookie de l�
 
 ### CI actuelle et cible
 
-Les workflows ont été étendus pour installer les dépendances avant configuration : paquets `apt` sous Ubuntu, MSYS2 UCRT64 et SDK VLC 3.0.24 sous Windows. Leur exécution sur les runners reste à valider et macOS n’est pas encore inclus. La matrice cible est :
+Les workflows installent les dépendances avant configuration : paquets `apt` sous Ubuntu, MSYS2 UCRT64 et SDK VLC 3.0.24 sous Windows. Les runs Ubuntu et Windows sont validés. **La matrice active est limitée à Windows et Linux, conformément au périmètre du projet.**
 
 ```text
 windows-latest / MinGW UCRT64 / tests + package Windows
 ubuntu-latest / Podman ou natif / tests + package Linux
-macos-latest / Clang / tests + bundle macOS
 ```
 
 La CI devra échouer si une étape propre à une plateforme est présentée comme validée sans avoir été exécutée.
@@ -211,9 +211,9 @@ La CI devra échouer si une étape propre à une plateforme est présentée comm
 ## 10. Feuille de route priorisée
 
 1. **P0 — Socle portable :** `PlatformPaths`, découverte CMake native et suppression des chemins `/src` du cœur hors conteneur.
-2. **P1 — Builds natifs :** compiler et tester la même version sur Windows et macOS, avec les plugins audio et les outils yt-dlp/Deno adaptés.
-3. **P1 — Persistance native :** valider `QSettings`, les dialogues et l’historique sur chaque OS.
-4. **P2 — Distribution :** packages Windows, Linux et macOS, signatures macOS/Windows et notices de licences.
+2. **P1 — Build Windows :** conserver la compilation et les tests MSYS2 validés, avec les plugins audio et les outils yt-dlp/Deno adaptés.
+3. **P1 — Persistance native :** valider `QSettings`, les dialogues et l’historique sur Windows et Linux.
+4. **P2 — Distribution :** packages Windows et Linux avec notices de licences.
 5. **P2 — CI multiplateforme :** tests et packages sur runners natifs.
 6. **P3 — Évolution produit :** vidéo, visualiseur PCM, pochettes, skins déclaratifs JSON/image et lecture sans transition.
 
@@ -221,7 +221,6 @@ La CI devra échouer si une étape propre à une plateforme est présentée comm
 
 - pas de vidéo, visualiseur FFT, skins externes ou lecture sans transition ;
 - pas de packages installateurs finalisés ;
-- builds Windows/macOS non validés ;
 - assets yt-dlp/Deno actuellement limités à Linux x86_64 dans le `Containerfile` ;
 - lanceur graphique Podman limité à X11/XWayland et aux sockets Linux ;
 - lecture YouTube dépendante d’une session valide et des restrictions de YouTube.

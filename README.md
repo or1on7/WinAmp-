@@ -1,6 +1,6 @@
 # WinAmp#
 
-Lecteur audio conçu pour **Windows, Linux et macOS**, avec une interface compacte originale inspirée des lecteurs WinAmp. Le projet utilise **C++20**, **Qt 6**, **libVLC** pour la lecture et **FFmpeg** pour l’analyse des médias. Le MVP est actuellement compilé et testé sous **Linux/Podman** ; les builds natifs Windows et macOS restent à finaliser.
+Lecteur audio multiplateforme **Windows et Linux**, avec une interface compacte originale inspirée des lecteurs WinAmp. Le projet utilise **C++20**, **Qt 6**, **libVLC** pour la lecture et **FFmpeg** pour l’analyse des médias. Les builds **Windows et Linux sont validés** ; macOS n’est pas une cible du projet.
 
 > WinAmp# est un projet indépendant, non affilié à WinAmp. Son thème et son icône sont originaux.
 
@@ -26,13 +26,12 @@ Limites assumées du MVP : pas de vidéo, de visualiseur FFT, de moteur de skins
 
 | Plateforme | État actuel | Prochaine étape |
 |---|---|---|
-| Linux x86_64 | Build Podman et tests d’intégration validés | Packaging natif, Wayland et CI |
-| Windows | Cœur Qt/CMake/libVLC réutilisable, build natif non validé | Toolchain, dépendances, tests et installateur |
-| macOS | Cœur Qt/CMake/libVLC réutilisable, build natif non validé | Bundle, signature, tests et DMG |
+| Linux x86_64 | Builds GCC/Clang et tests CTest validés | Packaging natif et Wayland natif |
+| Windows | Build MSYS2 et tests CTest validés | Packaging natif à finaliser |
 
-Podman sous Windows/macOS produit uniquement un binaire Linux. Les versions natives devront être compilées sur leurs systèmes respectifs. Les chemins `/src`, le lanceur X11/PulseAudio et les assets yt-dlp/Deno Linux x86_64 sont des éléments propres au conteneur, à isoler du cœur portable.
+Podman sous Windows produit uniquement un binaire Linux. Windows est compilé sur un runner natif. Les chemins `/src`, le lanceur X11/PulseAudio et les assets yt-dlp/Deno Linux x86_64 sont des éléments propres au conteneur, à isoler du cœur portable.
 
-Les workflows Ubuntu et Windows installent désormais les dépendances avant configuration : paquets `apt` sous Ubuntu, MSYS2 UCRT64 et SDK VLC 3.0.24 sous Windows, avec un module `FindLibVLC` dédié. Leur exécution sur les runners reste à valider. macOS n’est pas encore inclus dans la matrice.
+Les workflows Ubuntu et Windows installent les dépendances avant configuration : paquets `apt` sous Ubuntu, MSYS2 UCRT64 et SDK VLC 3.0.24 sous Windows, avec un module `FindLibVLC` dédié. Les runs Ubuntu et Windows sont validés. **La matrice CI est limitée à Ubuntu et Windows, conformément au périmètre du projet.**
 
 La conception détaillée, les abstractions de plateforme et la feuille de route sont dans [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
@@ -51,7 +50,7 @@ sudo apt-get install -y podman
 podman info
 ```
 
-Sous Windows et macOS, Podman Desktop exécute des conteneurs **Linux**. Il permet donc de produire le build Linux, pas les binaires natifs Windows/macOS. Ces deux cibles utiliseront des builds natifs ou des runners CI dédiés.
+Sous Windows, Podman Desktop exécute des conteneurs **Linux**. Il permet donc de produire le build Linux, pas le binaire natif Windows. Windows utilise des builds natifs ou des runners CI dédiés.
 
 ## Compiler et tester avec Podman
 
@@ -144,7 +143,7 @@ Si le son ou l’affichage est refusé par la configuration de la machine, lance
 
 ## Build natif
 
-Avec Qt 6, CMake, Ninja, pkg-config, libVLC et les développeurs FFmpeg installés, sous Linux. `FindLibVLC` est désormais disponible pour Linux et le SDK Windows ; un module `FindFFmpeg` natif reste à ajouter pour les environnements sans `pkg-config`, notamment certains builds MSVC et macOS, selon [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) :
+Avec Qt 6, CMake, Ninja, pkg-config, libVLC et les développeurs FFmpeg installés, sous Linux. `FindLibVLC` est désormais disponible pour Linux et le SDK Windows ; un module `FindFFmpeg` natif reste à ajouter pour les environnements sans `pkg-config`, notamment certains builds MSVC, selon [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) :
 
 ```bash
 cmake --preset release
