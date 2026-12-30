@@ -169,7 +169,7 @@ Après les tests, le workflow multiplateforme produit et publie :
 | Linux x86_64 GCC | `WinAmpSharp-Linux-x86_64.AppImage` | `AppRun`, exécutable, bibliothèques, plugins Qt/VLC et outils yt-dlp/Deno |
 | Windows x86_64 | `WinAmpSharp-Windows-x86_64.zip` | Exécutable, DLL, plugins Qt/VLC, `WinAmpSharp.bat` et outils yt-dlp/Deno |
 
-Les scripts `packaging/linux/build-appimage.sh` et `packaging/windows/build-zip.sh` assemblent les dépendances par fermeture `ldd` et vérifient les outils officiels par SHA-256. Les artefacts sont publiés avec `actions/upload-artifact@v7.0.2` pour sept jours. L’AppImage n’est produite que par le job GCC pour éviter les doublons. macOS reste hors du périmètre.
+Les scripts `packaging/linux/build-appimage.sh` et `packaging/windows/build-zip.sh` assemblent les dépendances par fermeture `ldd` et vérifient les outils officiels par SHA-256. `AppRun` et `WinAmpSharp.bat` isolent aussi `QT_QPA_PLATFORM_PLUGIN_PATH` pour éviter les conflits avec les plugins Qt de l’hôte ; le paquet Linux inclut les plugins xcb et Wayland, la configuration Fontconfig et les pilotes EGL/DRI avec leurs dépendances. Les artefacts sont publiés avec `actions/upload-artifact@v7.0.2` pour sept jours. L’AppImage n’est produite que par le job GCC pour éviter les doublons. macOS reste hors du périmètre.
 
 ## Utilisation
 

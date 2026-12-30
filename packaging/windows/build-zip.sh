@@ -81,8 +81,14 @@ cat > "${DEST}/WinAmpSharp.bat" <<'EOF'
 @echo off
 set "PATH=%~dp0tools;%PATH%"
 set "QT_PLUGIN_PATH=%~dp0plugins"
+set "QT_QPA_PLATFORM_PLUGIN_PATH=%~dp0plugins\platforms"
 set "VLC_PLUGIN_PATH=%~dp0vlc-plugins"
 "%~dp0winampsharp.exe" %*
+EOF
+
+cat > "${DEST}/qt.conf" <<'EOF'
+[Paths]
+Plugins = plugins
 EOF
 
 cat > "${DEST}/LISEZ-MOI.txt" <<'EOF'

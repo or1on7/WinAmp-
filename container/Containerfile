@@ -24,6 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ninja-build \
         pkg-config \
         qt6-base-dev \
+        qt6-wayland \
         unzip \
         vlc-plugin-base \
     && rm -rf /var/lib/apt/lists/*

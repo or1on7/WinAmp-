@@ -46,6 +46,10 @@ if [[ -z "${QT_PLUGIN_DIR}" || ! -d "${QT_PLUGIN_DIR}" ]]; then
 fi
 cp -r "${QT_PLUGIN_DIR}" "${APP_DIR}/usr/plugins"
 
+while IFS= read -r -d '' plugin; do
+    copy_dependencies "${plugin}"
+done < <(find "${APP_DIR}/usr/plugins" -type f -name '*.so' -print0)
+
 VLC_LIBDIR="$(pkg-config --variable=libdir libvlc)"
 VLC_PLUGIN_DIR="${VLC_LIBDIR}/vlc/plugins"
 if [[ ! -d "${VLC_PLUGIN_DIR}" ]]; then
@@ -57,6 +61,23 @@ cp -r "${VLC_PLUGIN_DIR}" "${APP_DIR}/usr/vlc-plugins"
 if [[ -d /etc/fonts ]]; then
     mkdir -p "${APP_DIR}/usr/etc"
     cp -r /etc/fonts "${APP_DIR}/usr/etc/"
+fi
+
+if [[ -d /usr/lib/x86_64-linux-gnu/dri ]]; then
+    cp -r /usr/lib/x86_64-linux-gnu/dri "${APP_DIR}/usr/lib/"
+    copy_dependencies "${APP_DIR}/usr/lib/dri/libdril_dri.so"
+fi
+for library in /usr/lib/x86_64-linux-gnu/libgallium-*.so \
+    /usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0 \
+    /usr/lib/x86_64-linux-gnu/libGLX_mesa.so.0 \
+    /usr/lib/x86_64-linux-gnu/libwayland-egl.so.1; do
+    [[ -e "${library}" ]] || continue
+    cp -L "${library}" "${APP_DIR}/usr/lib/"
+    copy_dependencies "${library}"
+done
+if [[ -d /usr/share/glvnd/egl_vendor.d ]]; then
+    mkdir -p "${APP_DIR}/usr/share/glvnd"
+    cp -r /usr/share/glvnd/egl_vendor.d "${APP_DIR}/usr/share/glvnd/"
 fi
 
 fetch_checked() {
@@ -96,12 +117,20 @@ HERE="$(dirname "$(readlink -f "$0")")"
 export PATH="${HERE}/usr/tools:${HERE}/usr/bin:${PATH}"
 export LD_LIBRARY_PATH="${HERE}/usr/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 export QT_PLUGIN_PATH="${HERE}/usr/plugins"
+export QT_QPA_PLATFORM_PLUGIN_PATH="${HERE}/usr/plugins/platforms"
 export VLC_PLUGIN_PATH="${HERE}/usr/vlc-plugins"
 export FONTCONFIG_PATH="${HERE}/usr/etc/fonts"
 export FONTCONFIG_FILE="${HERE}/usr/etc/fonts/fonts.conf"
+export LIBGL_DRIVERS_PATH="${HERE}/usr/lib/dri"
+export __EGL_VENDOR_LIBRARY_FILENAMES="${HERE}/usr/share/glvnd/egl_vendor.d/50_mesa.json"
 exec "${HERE}/usr/bin/winampsharp" "$@"
 EOF
 chmod 755 "${APP_DIR}/AppRun"
+
+cat > "${APP_DIR}/usr/bin/qt.conf" <<'EOF'
+[Paths]
+Plugins = ../plugins
+EOF
 
 cp "${ROOT}/packaging/linux/winampsharp.desktop" "${APP_DIR}/"
 rsvg-convert -w 256 -h 256 "${ROOT}/resources/icons/winampsharp.svg" -o "${APP_DIR}/winampsharp.png"

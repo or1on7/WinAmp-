@@ -175,7 +175,7 @@ Découvrir yt-dlp et Deno avec `QStandardPaths::findExecutable`, une variable d�
 
 Les scripts `packaging/linux/build-appimage.sh` et `packaging/windows/build-zip.sh` assemblent les packages après les tests. Ils calculent la fermeture des dépendances avec `ldd`, copient les plugins Qt/VLC et intègrent yt-dlp/Deno avec vérification SHA-256, sans incorporer de cookies utilisateur.
 
-Sous Linux, `AppRun` configure `PATH`, `LD_LIBRARY_PATH`, `QT_PLUGIN_PATH` et `VLC_PLUGIN_PATH` avant de lancer le binaire ; appimagetool 1.9.1 produit l’AppImage. Sous Windows, `WinAmpSharp.bat` configure les mêmes chemins de plugins et le dossier `tools/`, puis une archive ZIP est créée avec 7-Zip. La CI publie ces fichiers avec `actions/upload-artifact@v7.0.2`. Les installateurs natifs et la signature restent des travaux séparés.
+Sous Linux, `AppRun` configure `PATH`, `LD_LIBRARY_PATH`, `QT_PLUGIN_PATH`, `QT_QPA_PLATFORM_PLUGIN_PATH`, `VLC_PLUGIN_PATH`, Fontconfig, `LIBGL_DRIVERS_PATH` et `__EGL_VENDOR_LIBRARY_FILENAMES` avant de lancer le binaire ; appimagetool 1.9.1 produit l’AppImage. Les dépendances propres aux plugins Qt sont également résolues, y compris xcb, Wayland, les pilotes DRI, Gallium et LLVM, pour éviter les conflits avec le Qt et les pilotes de l’hôte. Sous Windows, `WinAmpSharp.bat` configure les mêmes chemins de plugins et le dossier `tools/`, puis une archive ZIP est créée avec 7-Zip. La CI publie ces fichiers avec `actions/upload-artifact@v7.0.2`. Les installateurs natifs et la signature restent des travaux séparés.
 
 ## 9. Stratégie de tests multiplateforme
 

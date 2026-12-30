@@ -20,7 +20,7 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends \
-          build-essential cmake ninja-build pkg-config qt6-base-dev \
+          build-essential cmake ninja-build pkg-config qt6-base-dev qt6-wayland \
           libvlc-bin libvlc-dev libvlccore-dev vlc-plugin-base \
           libavformat-dev libavcodec-dev libavutil-dev \
           libswresample-dev libswscale-dev
