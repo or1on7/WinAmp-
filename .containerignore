@@ -1,6 +1,7 @@
 .git
 build
 build-*
+dist
 cmake-build-*
 *.user
 *.iml

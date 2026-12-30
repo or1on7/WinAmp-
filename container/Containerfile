@@ -9,11 +9,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         curl \
         cmake \
         ffmpeg \
+        file \
         gdb \
         git \
         libavcodec-dev \
         libavformat-dev \
         libavutil-dev \
+        librsvg2-bin \
         libswresample-dev \
         libswscale-dev \
         libvlc-bin \

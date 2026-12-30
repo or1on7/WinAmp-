@@ -48,6 +48,20 @@ jobs:
       working-directory: build
       run: ctest --build-config ${{ env.BUILD_TYPE }} --output-on-failure
 
+    - name: Build AppImage (GCC)
+      if: matrix.c_compiler == 'gcc'
+      run: |
+        sudo apt-get install -y --no-install-recommends curl file librsvg2-bin
+        ./packaging/linux/build-appimage.sh
+
+    - name: Publish AppImage (GCC)
+      if: matrix.c_compiler == 'gcc'
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: WinAmpSharp-Linux-x86_64-AppImage
+        path: dist/WinAmpSharp-Linux-x86_64.AppImage
+        retention-days: 7
+
     - name: Publish test logs on failure
       if: failure()
       uses: actions/upload-artifact@v7.0.2
@@ -90,6 +104,9 @@ jobs:
           mingw-w64-ucrt-x86_64-qt6-base
           mingw-w64-ucrt-x86_64-ffmpeg
           pkgconf
+          curl
+          unzip
+          7zip
 
     - name: Install libVLC SDK
       shell: bash
@@ -173,3 +190,13 @@ jobs:
       run: |
         report="$(awk 'BEGIN { ORS="%0A" } { gsub(/%/, "%25"); gsub(/\r/, "%0D"); print }' build/clearMedia-steps.log build/vlc-engine-direct.log build/Testing/Temporary/LastTest.log build/runtime-dependencies.txt | tail -160)"
         printf '::error title=CTest report::%s\n' "$report"
+
+    - name: Build Windows zip
+      run: ./packaging/windows/build-zip.sh
+
+    - name: Publish Windows zip
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: WinAmpSharp-Windows-x86_64-Zip
+        path: dist/WinAmpSharp-Windows-x86_64.zip
+        retention-days: 7

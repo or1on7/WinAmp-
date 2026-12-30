@@ -160,6 +160,17 @@ libavformat-dev libavcodec-dev libavutil-dev
 libswresample-dev libswscale-dev
 ```
 
+## Artefacts GitHub Actions
+
+Après les tests, le workflow multiplateforme produit et publie :
+
+| Cible | Artefact | Contenu |
+|---|---|---|
+| Linux x86_64 GCC | `WinAmpSharp-Linux-x86_64.AppImage` | `AppRun`, exécutable, bibliothèques, plugins Qt/VLC et outils yt-dlp/Deno |
+| Windows x86_64 | `WinAmpSharp-Windows-x86_64.zip` | Exécutable, DLL, plugins Qt/VLC, `WinAmpSharp.bat` et outils yt-dlp/Deno |
+
+Les scripts `packaging/linux/build-appimage.sh` et `packaging/windows/build-zip.sh` assemblent les dépendances par fermeture `ldd` et vérifient les outils officiels par SHA-256. Les artefacts sont publiés avec `actions/upload-artifact@v7.0.2` pour sept jours. L’AppImage n’est produite que par le job GCC pour éviter les doublons. macOS reste hors du périmètre.
+
 ## Utilisation
 
 - **Ctrl+O** : ajouter des fichiers.
@@ -188,7 +199,9 @@ Les tests de lecture sonore réelle et d’affichage restent à effectuer sur un
 
 ```text
 container/Containerfile       Environnement de build reproductible
+cmake/                       Modules de découverte des dépendances
 scripts/                     Build, tests, shell et lancement Podman
+packaging/                   Scripts AppImage et ZIP Windows
 src/app/                     Fenêtre principale Qt
 src/playback/                Encapsulation libVLC et égaliseur
 src/media/                   Analyse FFmpeg et résolution YouTube asynchrones

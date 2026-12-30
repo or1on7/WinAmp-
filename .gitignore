@@ -3,6 +3,7 @@
 
 build/
 build-*/
+dist/
 cmake-build-*/
 .cmcache/
 compile_commands.json
